@@ -1,0 +1,73 @@
+import h5py
+import napari
+import argparse
+import os
+
+# ====================
+# Terminal interface
+# ====================
+parser = argparse.ArgumentParser(description="View a 3D H&E subvolume (.h5) in Napari")
+parser.add_argument(
+    "--subvolume",
+    type=str,
+    required=True,
+    help="Path to the .h5 subvolume file"
+)
+args = parser.parse_args()
+
+# Check file
+if not os.path.exists(args.subvolume):
+    raise FileNotFoundError(f"File not found: {args.subvolume}")
+
+# ====================
+# Load HDF5
+# ====================
+with h5py.File(args.subvolume, "r") as f:
+    H = f["H"][:]   # load full channel
+    E = f["E"][:]   # load full channel
+
+    print("Loaded:", args.subvolume)
+    print("Shape H:", H.shape)
+    print("Shape E:", E.shape)
+
+    # optional metadata
+    print("z_start:", f.attrs.get("z_start"))
+    print("z_end:", f.attrs.get("z_end"))
+    print("=== NORMALIZED VALUE RANGE ===")
+
+    print("H:")
+    print("  min:", H.min())
+    print("  max:", H.max())
+
+    print("E:")
+    print("  min:", E.min())
+    print("  max:", E.max())
+
+# ====================
+# Napari viewer
+# ====================
+viewer = napari.Viewer(ndisplay=3)
+
+viewer.add_image(
+    H,
+    name="H",
+    rendering="iso",
+    colormap="blue",
+    opacity=0.3,
+    iso_threshold=0.2
+)
+
+viewer.add_image(
+    E,
+    name="E",
+    rendering="iso",
+    colormap="pink",
+    opacity=0.3,
+    iso_threshold=0.2
+)
+
+napari.run()
+
+
+#python view_subvolume.py --subvolume "/media/rishabh/8750e5f0-bb20-4166-a89f-b35438027078/Data_Pathology_3D/subvolumes/train/full/c048_A_subvol_003.h5"
+
