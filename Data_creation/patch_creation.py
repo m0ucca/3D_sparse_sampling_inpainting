@@ -119,10 +119,11 @@ def main():
     # Ensure output folder exists
     os.makedirs(args.output, exist_ok=True)
     folder_name = os.path.basename(os.path.dirname(os.path.normpath(args.data_folder)))
-    output_file = os.path.join(args.output, f"patch_coordinates_{folder_name}.json")
+    output_file = os.path.join(args.data_folder,f"patch_coordinates_{os.path.basename(args.data_folder)}.json")
 
     # Find all .h5 files
-    volume_files = glob(os.path.join(args.data_folder, "*.h5"))
+    full_folder = os.path.join(args.data_folder, "full")
+    volume_files = glob(os.path.join(full_folder, "*.h5"))
     print(f"Found {len(volume_files)} volumes in folder '{args.data_folder}'.")
 
     all_patches = []
@@ -151,4 +152,4 @@ def main():
 if __name__ == "__main__":
     main()
 
-#python patch_creation.py --data_folder "/media/rishabh/8750e5f0-bb20-4166-a89f-b35438027078/Data_Pathology_3D/subvolumes/train/full"
+#python patch_creation.py --data_folder "/media/rishabh/8750e5f0-bb20-4166-a89f-b35438027078/Data_Pathology_3D/subvolumes/train"
