@@ -103,8 +103,11 @@ class PatchDataset(Dataset):
             return inp, gt
         elif self.mode == "diffusion":
                 inp = self._load_h5_patch(full_path, x, y, z, dx, dy, dz)
+                inp = inp.astype(np.float32)
+                #RESCALE TO [-1,1]
+                inp = inp * 2.0 - 1.0
                 # CONVERT TO TENSOR
-                inp = torch.from_numpy(inp.astype(np.float16)).unsqueeze(0)
+                inp = torch.from_numpy(inp).unsqueeze(0)
                 return inp
         else:
             raise ValueError(f"Unknown mode: {self.mode}")
