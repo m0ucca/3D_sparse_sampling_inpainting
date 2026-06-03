@@ -106,7 +106,7 @@ def train():
         total_training_steps=config["max_steps"]
     )
 
-    early_stopping = EarlyStopping(patience=20, min_delta=1e-5)
+    early_stopping = EarlyStopping(patience=10, min_delta=1e-5)
 
     model = DenseNet(
         num_dense_blocks=config["num_dense_blocks"],

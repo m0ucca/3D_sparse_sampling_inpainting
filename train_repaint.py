@@ -118,7 +118,7 @@ def train():
         loss_type=LossType.MSE,
         rescale_timesteps=False,
     )
-    early_stopping = EarlyStopping(patience=20, min_delta=1e-5)
+    early_stopping = EarlyStopping(patience=10, min_delta=1e-5)
 
     model = Diff(
         image_size=config["image_size"],

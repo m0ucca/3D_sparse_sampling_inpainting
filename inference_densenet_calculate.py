@@ -1,0 +1,313 @@
+import torch
+import numpy as np
+import argparse
+import h5py
+import json
+from pathlib import Path
+import re
+import napari
+from src.model_densenet import DenseNet
+from tqdm import tqdm
+
+from skimage.metrics import structural_similarity as ssim
+from scipy.ndimage import gaussian_laplace
+
+
+# =========================================================
+# CONFIG
+# =========================================================
+device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+
+model_config = {
+    "num_dense_blocks": 5,
+    "num_layers_per_block": 5,
+    "number_of_channels": 10,
+    "channels": "HE",   # supports H, E, HE
+    "n_heads": 4
+}
+
+
+# =========================================================
+# GAUSSIAN WEIGHTS (for patch blending)
+# =========================================================
+def gaussian_1d(length, sigma=None):
+    """Creates a 1D Gaussian window for smooth blending."""
+    if sigma is None:
+        sigma = length / 6
+
+    x = np.arange(length)
+    center = (length - 1) / 2
+    g = np.exp(-0.5 * ((x - center) / sigma) ** 2)
+    return g
+
+
+def gaussian_3d(dz, dy, dx):
+    """Creates a 3D Gaussian weight volume."""
+    gz = gaussian_1d(dz)
+    gy = gaussian_1d(dy)
+    gx = gaussian_1d(dx)
+
+    return (
+        gz[:, None, None] *
+        gy[None, :, None] *
+        gx[None, None, :]
+    ).astype(np.float32)
+
+
+# =========================================================
+# LOAD PATCH FROM VOLUME
+# =========================================================
+def load_patch(f, z, y, x, dz, dy, dx, channels):
+    """Extracts a 3D patch from H5 volume."""
+    if channels == "H":
+        return f["H"][z:z+dz, y:y+dy, x:x+dx].astype(np.float32)
+
+    elif channels == "E":
+        return f["E"][z:z+dz, y:y+dy, x:x+dx].astype(np.float32)
+
+    elif channels == "HE":
+        h = f["H"][z:z+dz, y:y+dy, x:x+dx]
+        e = f["E"][z:z+dz, y:y+dy, x:x+dx]
+        return np.stack([h, e], axis=0).astype(np.float32)
+
+
+# =========================================================
+# MODEL INFERENCE
+# =========================================================
+def run_model(model, patch):
+    """Runs forward pass for a single patch."""
+    patch = torch.from_numpy(patch).unsqueeze(0).to(device)
+
+    with torch.inference_mode():
+        with torch.cuda.amp.autocast():
+            pred = model(patch)
+
+    return pred[0].cpu().numpy()
+
+
+# =========================================================
+# METRICS
+# =========================================================
+def psnr(gt, pred, max_val=None):
+    """Peak Signal-to-Noise Ratio."""
+    mse = np.mean((gt - pred) ** 2)
+    if max_val is None:
+        max_val = gt.max()
+    return 10 * np.log10((max_val ** 2) / (mse + 1e-8))
+
+
+def ssim_3d(gt, pred):
+    """Computes SSIM slice-wise along Z-axis."""
+    scores = []
+
+    for z in range(gt.shape[0]):
+        gt_z = gt[z]
+        pr_z = pred[z]
+
+        scores.append(
+            ssim(gt_z, pr_z, data_range=1)
+        )
+
+    return float(np.mean(scores))
+
+
+def hfen_3d(gt, pred, sigma=1.0):
+    """High Frequency Error Norm using Laplacian of Gaussian."""
+    gt_log = gaussian_laplace(gt, sigma=sigma)
+    pr_log = gaussian_laplace(pred, sigma=sigma)
+
+    return np.linalg.norm(gt_log - pr_log) / (np.linalg.norm(gt_log) + 1e-8)
+
+
+# =========================================================
+# MAIN PIPELINE
+# =========================================================
+def main():
+
+    parser = argparse.ArgumentParser()
+    """
+    parser.add_argument("--model_path",
+                        default="/home/rishabh/Desktop/3D_sparse_sampling_inpainting/densenet_exps_new/best_model_without_new_sampling_0_point_009277_val_loss.pth")
+
+    parser.add_argument("--volume",
+                        default="/media/rishabh/SSD_1/Data_Pathology_3D/subvolumes/test/interpolated/c002_B_subvol_006_sparse5_interpolated.h5")
+
+    parser.add_argument("--coords_path",
+                        default="/media/rishabh/SSD_1/Data_Pathology_3D/subvolumes/test/patch_coordinates_test_128.json")
+
+    parser.add_argument("--index", type=int, default=0)
+
+    args = parser.parse_args()
+    """
+    parser.add_argument("--model_path",
+                        default="/home/rishabh/Desktop/3D_sparse_sampling_inpainting/densenet_exps_new/best_model_without_new_sampling_0_point_009277_val_loss.pth")
+
+    parser.add_argument("--volume",
+                        default="/media/rishabh/8750e5f0-bb20-4166-a89f-b35438027078/Data_Pathology_3D/subvolumes/val/interpolated/c012_B_subvol_013_sparse5_interpolated.h5")
+
+    parser.add_argument("--coords_path",
+                        default="/media/rishabh/8750e5f0-bb20-4166-a89f-b35438027078/Data_Pathology_3D/subvolumes/val/patch_coordinates_val_128.json")
+
+    parser.add_argument("--index", type=int, default=0)
+
+    args = parser.parse_args()
+    print(f"Device: {device}")
+
+
+    # =====================================================
+    # IDENTIFY VOLUME ID
+    # =====================================================
+    volume_path = Path(args.volume)
+    volume_id = volume_path.stem
+    volume_id = re.sub(r"_sparse\d+", "", volume_id)
+    volume_id = volume_id.replace("_interpolated", "").replace("_full", "")
+
+    print(f"Volume ID: {volume_id}")
+
+
+    # =====================================================
+    # PATH SETUP
+    # =====================================================
+    volume_dir = volume_path.parent
+    base_dir = volume_dir.parent
+
+    interp_path = volume_path
+    full_path = base_dir / "full" / f"{volume_id}.h5"
+
+    print(f"Interpolated: {interp_path}")
+    print(f"GT: {full_path}")
+
+
+    # =====================================================
+    # LOAD GROUND TRUTH
+    # =====================================================
+    with h5py.File(full_path, "r") as f_gt:
+        if model_config["channels"] == "H":
+            gt = f_gt["H"][:]
+        elif model_config["channels"] == "E":
+            gt = f_gt["E"][:]
+        elif model_config["channels"] == "HE":
+            gt = np.stack([f_gt["H"][:], f_gt["E"][:]], axis=0)
+
+    gt = gt.astype(np.float32)
+
+
+    # =====================================================
+    # LOAD INTERPOLATION
+    # =====================================================
+    with h5py.File(interp_path, "r") as f_interp:
+        if model_config["channels"] == "H":
+            interp = f_interp["H"][:].astype(np.float32)
+        elif model_config["channels"] == "E":
+            interp = f_interp["E"][:].astype(np.float32)
+        elif model_config["channels"] == "HE":
+            interp = np.stack([f_interp["H"][:], f_interp["E"][:]], axis=0).astype(np.float32)
+
+
+    # =====================================================
+    # LOAD PATCH METADATA
+    # =====================================================
+    with open(args.coords_path, "r") as f:
+        meta = json.load(f)
+
+    meta = [m for m in meta if m["volume_id"] == volume_id]
+
+    if len(meta) == 0:
+        raise ValueError("No patches found for this volume")
+
+
+    # =====================================================
+    # LOAD MODEL
+    # =====================================================
+    model = DenseNet(
+        num_dense_blocks=model_config["num_dense_blocks"],
+        num_layers_per_block=model_config["num_layers_per_block"],
+        channels=model_config["channels"],
+        number_of_channels=model_config["number_of_channels"],
+        n_heads=model_config["n_heads"]
+    ).to(device)
+
+    ckpt = torch.load(args.model_path, map_location=device)
+    model.load_state_dict(ckpt["ema_model"])
+    model.eval()
+
+
+    # =====================================================
+    # VOLUME SIZE
+    # =====================================================
+    max_x = max(m["start_coord"][2] + m["patch_size"][2] for m in meta)
+    max_y = max(m["start_coord"][1] + m["patch_size"][1] for m in meta)
+    max_z = max(m["start_coord"][0] + m["patch_size"][0] for m in meta)
+
+    out_ch = 2 if model_config["channels"] == "HE" else 1
+
+
+    # =====================================================
+    # ALLOCATE OUTPUT
+    # =====================================================
+    recon = np.zeros((out_ch, max_z, max_y, max_x), dtype=np.float32)
+    weight = np.zeros((1, max_z, max_y, max_x), dtype=np.float32)
+
+
+    # =====================================================
+    # GAUSSIAN WINDOW
+    # =====================================================
+    dz, dy, dx = meta[0]["patch_size"]
+    w = gaussian_3d(dz, dy, dx)
+
+    if out_ch > 1:
+        w_exp = np.repeat(w[None, ...], out_ch, axis=0)
+    else:
+        w_exp = w[None, ...]
+
+
+    # =====================================================
+    # RECONSTRUCTION LOOP
+    # =====================================================
+    print("Running patch inference...")
+    for item in tqdm(meta,total=len(meta), desc="Reconstructing volume", unit="patch"):
+
+        z, y, x = item["start_coord"]
+        dz, dy, dx = item["patch_size"]
+
+        patch = interp[:, z:z+dz, y:y+dy, x:x+dx]
+        pred = run_model(model, patch)
+
+        recon[:, z:z+dz, y:y+dy, x:x+dx] += pred * w_exp
+        weight[:, z:z+dz, y:y+dy, x:x+dx] += w
+
+
+    # =====================================================
+    # NORMALIZATION
+    # =====================================================
+    recon = recon / (weight + 1e-8)
+
+
+    # =====================================================
+    # METRICS COMPARISON
+    # =====================================================
+    print("\n===== METRICS =====")
+
+    def eval_all(name, pred):
+        print(f"\n{name}")
+        print("\nH channel:")
+        print("PSNR:", psnr(gt[0], pred[0]))
+        print("SSIM:", ssim_3d(gt[0], pred[0]))
+        print("HFEN:", hfen_3d(gt[0], pred[0]))
+
+        print("\nE channel:")
+        print("PSNR:", psnr(gt[1], pred[1]))
+        print("SSIM:", ssim_3d(gt[1], pred[1]))
+        print("HFEN:", hfen_3d(gt[1], pred[1]))
+
+        print("\nMEAN:")
+        print("PSNR:", (psnr(gt[0], pred[0]) + psnr(gt[1], pred[1])) / 2)
+        print("SSIM:", (ssim_3d(gt[0], pred[0]) + ssim_3d(gt[1], pred[1])) / 2)
+        print("HFEN:", (hfen_3d(gt[0], pred[0]) + hfen_3d(gt[1], pred[1])) / 2)
+
+    eval_all("MODEL", recon)
+    eval_all("INTERPOLATION", interp)
+
+
+if __name__ == "__main__":
+    main()

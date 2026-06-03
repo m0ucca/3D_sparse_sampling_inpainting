@@ -107,20 +107,22 @@ class PatchDataset(Dataset):
         return len(self.meta)
 
     # -----------------------------------------------------
-    def _load_h5_patch(self, path, x, y, z, dx, dy, dz):
+    def _load_h5_patch(self, path, z, y, x, dz, dy, dx):
         with h5py.File(path, "r") as f:
             # -----------------------------------------
             # CHANNEL HANDLING
             # -----------------------------------------
             if self.channels == "H":
-                data = f["H"][x:x+dx, y:y+dy, z:z+dz]
-            elif self.channels == "E":
-                data = f["E"][x:x+dx, y:y+dy, z:z+dz]
-            elif self.channels == "HE":
-                h_patch = f["H"][x:x+dx, y:y+dy, z:z+dz]
-                e_patch = f["E"][x:x+dx, y:y+dy, z:z+dz]
+                data = f["H"][z:z+dz, y:y+dy, x:x+dx]
 
-                data = np.stack([h_patch, e_patch], axis=0) 
+            elif self.channels == "E":
+                data = f["E"][z:z+dz, y:y+dy, x:x+dx]
+
+            elif self.channels == "HE":
+                h_patch = f["H"][z:z+dz, y:y+dy, x:x+dx]
+                e_patch = f["E"][z:z+dz, y:y+dy, x:x+dx]
+
+                data = np.stack([h_patch, e_patch], axis=0)
             else:
                 raise ValueError("Unknown channel mode")
 
@@ -135,8 +137,8 @@ class PatchDataset(Dataset):
             #item = self.meta[0] #train/debug testing !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
             item = self.meta[idx] 
         vol_id = item["volume_id"]
-        x, y, z = item["start_coord"]
-        dx, dy, dz = item["patch_size"]
+        z,y,x = item["start_coord"]
+        dz, dy, dx = item["patch_size"]
 
         full_path = os.path.join(self.full_dir, f"{vol_id}.h5")
 
@@ -145,8 +147,17 @@ class PatchDataset(Dataset):
         # =================================================
         if self.mode == "dense":
             input_path = os.path.join(self.interp_dir, f"{vol_id}_sparse5_interpolated.h5")
-            inp = self._load_h5_patch(input_path, x, y, z, dx, dy, dz)
-            gt = self._load_h5_patch(full_path, x, y, z, dx, dy, dz)
+            inp = self._load_h5_patch(
+                input_path,
+                z, y, x,
+                dz, dy, dx
+            )
+
+            gt = self._load_h5_patch(
+                full_path,
+                z, y, x,
+                dz, dy, dx
+            )
             # CONVERT TO TENSOR
             if self.channels == "HE":
                 inp = torch.from_numpy(inp.astype(np.float32))
@@ -156,7 +167,11 @@ class PatchDataset(Dataset):
                 gt  = torch.from_numpy(gt.astype(np.float32)).unsqueeze(0)
             return inp, gt
         elif self.mode == "diffusion":
-                inp = self._load_h5_patch(full_path, x, y, z, dx, dy, dz)
+                inp = self._load_h5_patch(
+                    full_path,
+                    z, y, x,
+                    dz, dy, dx
+                )
                 inp = inp.astype(np.float32)
                 #RESCALE TO [-1,1]
                 inp = inp * 2.0 - 1.0

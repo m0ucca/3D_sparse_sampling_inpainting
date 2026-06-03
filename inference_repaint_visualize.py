@@ -6,8 +6,9 @@ import json
 from pathlib import Path
 import napari
 import re
-from src.model_densenet import DenseNet
-
+from types import SimpleNamespace
+from src.model_repaint import Diff
+from src.gaussian_diffusion_repaint import (GaussianDiffusion,get_named_beta_schedule,ModelMeanType,ModelVarType,LossType)
 
 # =========================================================
 # CONFIG
@@ -15,13 +16,42 @@ from src.model_densenet import DenseNet
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
 model_config = {
-    "num_dense_blocks": 5,
-    "num_layers_per_block": 5,
-    "number_of_channels": 10,
-    "channels": "HE"   # IMPORTANT: supports H, E, HE
+    "channels": "E",   # IMPORTANT: now supports H, E, HE
+    "image_size":64,
+    "model_channels":64,
+    "num_res_blocks":2,
+    "dropout":0,
+    "channel_mult":(1, 2, 3, 4),
+    "use_scale_shift_norm": True,
+    "diffusion_steps":1000
 }
+conf = SimpleNamespace(
+    inpa_inj_sched_prev=True,
+    inpa_inj_sched_prev_cumnoise=False,
+    schedule_jump_params={
+    "t_T": 250,
+    "n_sample": 1,
+    "jump_length": 10,
+    "jump_n_sample": 10
+},
+    inpa_inj_time_shift=1,
+    debug=SimpleNamespace(num_timesteps=0)
+)
+# =========================================================
+# CALCULATE MASK
+# =========================================================
+def create_mask(z_start, depth, height, width, channels, stride=5):
 
+    mask = np.zeros((channels, depth, height, width), dtype=np.float32)
 
+    for local_z in range(depth):
+
+        global_z = z_start + local_z
+
+        if global_z % stride == 0:
+            mask[:, local_z, :, :] = 1.0
+
+    return mask
 # =========================================================
 # LOAD PATCH
 # =========================================================
@@ -32,15 +62,14 @@ def load_patch(path, x, y, z, dx, dy, dz, channels):
     """
 
     with h5py.File(path, "r") as f:
-        print("FULL FILE:", path)
-        print("KEYS:", list(f.keys()))
 
         if channels == "H":
             data = f["H"][x:x+dx, y:y+dy, z:z+dz]
-
+            data = data[None, ...]
 
         elif channels == "E":
             data = f["E"][x:x+dx, y:y+dy, z:z+dz]
+            data = data[None, ...]
 
         elif channels == "HE":
             h = f["H"][x:x+dx, y:y+dy, z:z+dz]
@@ -56,34 +85,15 @@ def load_patch(path, x, y, z, dx, dy, dz, channels):
 
 
 # =========================================================
-# MODEL INFERENCE
-# =========================================================
-def run_model(model, patch):
-    """
-    Runs inference on a single patch.
-    """
-
-    model.eval()
-
-    patch = torch.from_numpy(patch).unsqueeze(0).to(device)
-
-    with torch.no_grad():
-        with torch.cuda.amp.autocast():
-            pred = model(patch)
-
-    return pred[0].cpu().numpy()
-
-
-# =========================================================
 # MAIN
 # =========================================================
 def main():
 
     parser = argparse.ArgumentParser()
-    parser.add_argument("--model_path", default="/home/rishabh/Desktop/3D_sparse_sampling_inpainting/densenet_exps_new/model_step4000.pth")
-    parser.add_argument("--volume", default="/media/rishabh/SSD_1/Data_Pathology_3D/subvolumes/test/interpolated/c002_B_subvol_006_sparse5_interpolated.h5")
-    parser.add_argument("--coords_path", default="/media/rishabh/SSD_1/Data_Pathology_3D/subvolumes/test/patch_coordinates_test_64.json")
-    parser.add_argument("--index", type=int, default=400)
+    parser.add_argument("--model_path", default="densenet_exps_new/model_final.pth")
+    parser.add_argument("--volume", default="/media/rishabh/SSD_1/Data_Pathology_3D/subvolumes/test/sparse/c002_B_subvol_006_sparse5.h5")
+    parser.add_argument("--coords_path", default="/media/rishabh/8750e5f0-bb20-4166-a89f-b35438027078/Data_Pathology_3D/subvolumes/test/patch_coordinates_test_64.json")
+    parser.add_argument("--index", type=int, default=200)
 
     args = parser.parse_args()
 
@@ -130,6 +140,8 @@ def main():
     volume_dir = volume_path.parent
     volume_name = volume_path.stem
 
+    volume_id = volume_name.replace("_interpolated", "").replace("_full", "")
+
     # =====================================================
     # ROOT DATA FOLDER
     # =====================================================
@@ -138,41 +150,95 @@ def main():
     # =====================================================
     # CORRECT PATHS
     # =====================================================
-    interp_path = volume_path  # already given full file
+    sparse_path = volume_path  # already given full file
 
     full_path = base_dir / "full" / f"{volume_id}.h5"
 
-    print(f"Interpolated: {interp_path}")
+    print(f"Interpolated: {sparse_path}")
     print(f"Full GT:       {full_path}")
 
     # =====================================================
     # LOAD DATA
     # =====================================================
+    sparse = load_patch(sparse_path, x, y, z, dx, dy, dz, model_config["channels"])
     gt  = load_patch(full_path,   x, y, z, dx, dy, dz, model_config["channels"])
+    patch_tensor = torch.from_numpy(sparse).unsqueeze(0).to(device)
+    # [0,1] -> [-1,1]
+    patch_tensor = patch_tensor * 2.0 - 1.0
+    C, D, H, W = sparse.shape
 
-    inp = load_patch(interp_path, x, y, z, dx, dy, dz, model_config["channels"])
+    mask = create_mask(
+        z_start=z,
+        depth=D,
+        height=H,
+        width=W,
+        channels=C,
+        stride=5
+    )
 
+    mask_tensor = torch.from_numpy(mask).unsqueeze(0).to(device)
     # =====================================================
     # LOAD MODEL
     # =====================================================
     print("Loading model...")
 
-    model = DenseNet(
-        num_dense_blocks=model_config["num_dense_blocks"],
-        num_layers_per_block=model_config["num_layers_per_block"],
+    model = Diff(
+        image_size=model_config["image_size"],
         channels=model_config["channels"],
-        number_of_channels=model_config["number_of_channels"]
+        model_channels=model_config["model_channels"],
+        num_res_blocks=model_config["num_res_blocks"],
+        dropout=model_config["dropout"],
+        channel_mult=model_config["channel_mult"],
+        conv_resample=True,
+        dims=3,
+        use_checkpoint=False,
+        use_fp16=False,
+        use_scale_shift_norm=model_config["use_scale_shift_norm"],
+        resblock_updown=False,
+        diffusion_steps=model_config["diffusion_steps"],
     ).to(device)
 
     ckpt = torch.load(args.model_path, map_location=device)
     model.load_state_dict(ckpt["ema_model"])
     model.eval()
+    # =====================================================
+    # CREATE DIFFUSION
+    # =====================================================
+    betas = get_named_beta_schedule(
+        "linear",
+        model_config["diffusion_steps"],
+        use_scale=True
+    )
 
+    diffusion = GaussianDiffusion(
+        betas=betas,
+        model_mean_type=ModelMeanType.EPSILON,
+        model_var_type=ModelVarType.LEARNED, #or FIXED_SMALL
+        loss_type=LossType.MSE,
+        conf=conf
+    )
     # =====================================================
     # INFERENCE
     # =====================================================
     print("Running inference...")
-    pred = run_model(model, inp)
+    result = diffusion.p_sample_loop(
+        model,
+        shape=patch_tensor.shape,
+        model_kwargs={
+            "gt": patch_tensor,
+            "gt_keep_mask": mask_tensor
+        },
+        device=device,
+        progress=True,
+        return_all=False,
+        conf=conf
+    )
+
+    pred = result.detach().cpu().numpy()
+    pred = pred[0]   # removes batch dim
+    # [-1,1] -> [0,1]
+    pred = (pred + 1.0) / 2.0
+    pred = np.clip(pred, 0, 1)
 
     # =====================================================
     # VISUALIZATION (NAPARI ISO RENDERING)
