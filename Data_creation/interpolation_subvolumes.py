@@ -72,6 +72,16 @@ def process_volume(h5_file, output_folder):
     Load H5 volume, interpolate it, and save result.
     """
     volume_name = os.path.splitext(os.path.basename(h5_file))[0]
+
+    output_file = os.path.join(
+        output_folder,
+        f"{volume_name}_interpolated.h5"
+    )
+
+    # Skip if already processed
+    if os.path.exists(output_file):
+        print(f"[SKIP] {volume_name} already processed.")
+        return volume_name, True, 0
     try:
         with h5py.File(h5_file, "r") as f:
             vol_h = f["H"]
@@ -137,4 +147,5 @@ if __name__ == "__main__":
     main()
 
 
-#python interpolating_subvolumes.py --data_folder "/media/rishabh/8750e5f0-bb20-4166-a89f-b35438027078/Data_Pathology_3D/subvolumes"
+#python interpolation_subvolumes.py --data_folder "/media/rishabh/8750e5f0-bb20-4166-a89f-b35438027078/Data_Pathology_3D/subvolumes"
+#python interpolation_subvolumes.py --data_folder "/media/rishabh/SSD_1/Data_Pathology_3D/subvolumes"

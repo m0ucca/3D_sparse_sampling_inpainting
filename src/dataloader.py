@@ -4,9 +4,49 @@ import numpy as np
 import torch
 import random
 import json
+from collections import defaultdict
+from torch.utils.data import Dataset, DataLoader, Sampler 
 
-from torch.utils.data import Dataset, DataLoader
+# =========================================================
+# TRAINING SAMPLING LOGIC
+# =========================================================
+class IndependentHierarchicalSampler(Sampler):
+    def __init__(self, dataset, total_samples):
+        self.dataset = dataset
+        self.total_samples = total_samples
+        self.main_volumes = dataset.main_volumes
 
+    def __iter__(self):
+        yielded_count = 0
+        main_vols = self.main_volumes.copy()
+        
+        #start again if trough all main volumes loop
+        while yielded_count < self.total_samples:
+            
+            # radnom main volume order 
+            random.shuffle(main_vols) 
+
+            # go trough mixed main voluems 
+            for mv in main_vols:
+                
+                # safety if max step is reached 
+                if yielded_count >= self.total_samples:
+                    return 
+                
+                # random subvolume
+                sub_dict = self.dataset.main_to_sub[mv]
+                subvol = random.choice(list(sub_dict.keys()))
+                
+                # random patch 
+                idx = random.choice(sub_dict[subvol])
+                
+                #wait until loader needs next patch 
+                yield idx
+                
+                yielded_count += 1
+
+    def __len__(self):
+        return self.total_samples
 
 # =========================================================
 # PATCH DATASET (DenseNet + Diffusion ready)
@@ -40,7 +80,6 @@ class PatchDataset(Dataset):
         self.interp_dir = interp_dir
 
         self.mode = mode
-
         #fixed validation subset
         self.val_subset_size = val_subset_size
 
@@ -49,6 +88,18 @@ class PatchDataset(Dataset):
             self.val_indices = rng.sample(self.meta, val_subset_size)
         else:
             self.val_indices = None
+            self.main_to_sub = defaultdict(lambda: defaultdict(list))
+            
+            for idx, item in enumerate(self.meta):
+                vol_id = item["volume_id"]
+                
+                parts = vol_id.split("_subvol_")
+                main_vol = parts[0] 
+                sub_vol = vol_id
+                
+                self.main_to_sub[main_vol][sub_vol].append(idx)
+                
+            self.main_volumes = list(self.main_to_sub.keys())
 
 
     # -----------------------------------------------------
@@ -81,9 +132,8 @@ class PatchDataset(Dataset):
         if self.val_indices is not None:
             item = self.val_indices[idx]
         else:
-            #item = random.choice(self.meta)
-            item = self.meta[0] #train testing !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
-
+            #item = self.meta[0] #train/debug testing !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
+            item = self.meta[idx] 
         vol_id = item["volume_id"]
         x, y, z = item["start_coord"]
         dx, dy, dz = item["patch_size"]
@@ -94,12 +144,16 @@ class PatchDataset(Dataset):
         # INPUT SELECTION
         # =================================================
         if self.mode == "dense":
-            input_path = os.path.join(self.interp_dir, f"{vol_id}.h5")
+            input_path = os.path.join(self.interp_dir, f"{vol_id}_sparse5_interpolated.h5")
             inp = self._load_h5_patch(input_path, x, y, z, dx, dy, dz)
             gt = self._load_h5_patch(full_path, x, y, z, dx, dy, dz)
             # CONVERT TO TENSOR
-            inp = torch.from_numpy(inp.astype(np.float16)).unsqueeze(0)
-            gt  = torch.from_numpy(gt.astype(np.float16)).unsqueeze(0)
+            if self.channels == "HE":
+                inp = torch.from_numpy(inp.astype(np.float32))
+                gt  = torch.from_numpy(gt.astype(np.float32))
+            else:
+                inp = torch.from_numpy(inp.astype(np.float32)).unsqueeze(0)
+                gt  = torch.from_numpy(gt.astype(np.float32)).unsqueeze(0)
             return inp, gt
         elif self.mode == "diffusion":
                 inp = self._load_h5_patch(full_path, x, y, z, dx, dy, dz)
@@ -107,7 +161,10 @@ class PatchDataset(Dataset):
                 #RESCALE TO [-1,1]
                 inp = inp * 2.0 - 1.0
                 # CONVERT TO TENSOR
-                inp = torch.from_numpy(inp).unsqueeze(0)
+                if self.channels == "HE":
+                    inp = torch.from_numpy(inp.astype(np.float32))
+                else:
+                    inp = torch.from_numpy(inp.astype(np.float32)).unsqueeze(0)
                 return inp
         else:
             raise ValueError(f"Unknown mode: {self.mode}")
@@ -120,9 +177,10 @@ class PatchDataset(Dataset):
 def load_and_process_data(
     data_root,
     batch_size=32,
-    num_workers=15,
+    num_workers=5,
     mode="dense",
-    channels="H"
+    channels="H",
+    total_training_steps=150000
 ):
     """
     Returns train/val dataloaders.
@@ -132,19 +190,19 @@ def load_and_process_data(
     if mode == "dense":
         train_meta_path = os.path.join(data_root, "train", "patch_coordinates_train_128.json")
     elif mode == "diffusion":
-        train_meta_path = os.path.join(data_root, "train", "patch_coordinates_train_64.json")
+        train_meta_path = os.path.join(data_root, "train", "patch_coordinates_train_128.json")
     else:
         raise ValueError(f"Unknown mode: {mode}")
     with open(train_meta_path, "r") as f:
         train_meta = json.load(f)
 
-
+    #train_meta = train_meta[:10] #debugging only!!!!!!!! #debug
     val_full = os.path.join(data_root, "val/full")
     val_interp = os.path.join(data_root, "val/interpolated")
     if mode == "dense":
         val_meta_path = os.path.join(data_root, "val", "patch_coordinates_val_128.json")
     elif mode == "diffusion":
-        val_meta_path = os.path.join(data_root, "val", "patch_coordinates_val_64.json")
+        val_meta_path = os.path.join(data_root, "val", "patch_coordinates_val_128.json")
     else:
         raise ValueError(f"Unknown mode: {mode}")
     with open(val_meta_path, "r") as f:
@@ -170,11 +228,16 @@ def load_and_process_data(
     print(f"[INFO] Mode: {mode}")
     print(f"[INFO] Train patches: {len(train_dataset)}")
     print(f"[INFO] Val patches:   {len(val_dataset)}")
-
+    total_samples = total_training_steps * batch_size
+    
+    train_sampler = IndependentHierarchicalSampler(
+        dataset=train_dataset,
+        total_samples=total_samples
+    )
     train_loader = DataLoader(
         train_dataset,
         batch_size=batch_size,
-        shuffle=False,
+        sampler=train_sampler,
         num_workers=num_workers,
         pin_memory=True,
         persistent_workers=True,

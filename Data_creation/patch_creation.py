@@ -153,3 +153,4 @@ if __name__ == "__main__":
     main()
 
 #python patch_creation.py --data_folder "/media/rishabh/8750e5f0-bb20-4166-a89f-b35438027078/Data_Pathology_3D/subvolumes/train"
+#python patch_creation.py --data_folder "/media/rishabh/8750e5f0-bb20-4166-a89f-b35438027078/Data_Pathology_3D/subvolumes/train" --patch_size [64,64,64]

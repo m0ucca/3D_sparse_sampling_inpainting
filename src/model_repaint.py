@@ -85,7 +85,7 @@ class Upsample(nn.Module):
         assert x.shape[1] == self.channels
         if self.dims == 3:
             x = F.interpolate(
-                x, (x.shape[2], x.shape[3] * 2, x.shape[4] * 2), mode="nearest"
+                x, (x.shape[2]*2, x.shape[3] * 2, x.shape[4] * 2), mode="nearest"
             )
         else:
             x = F.interpolate(x, scale_factor=2, mode="nearest")
@@ -110,7 +110,7 @@ class Downsample(nn.Module):
         self.out_channels = out_channels or channels
         self.use_conv = use_conv
         self.dims = dims
-        stride = 2 if dims != 3 else (1, 2, 2)
+        stride = 2 if dims != 3 else (2, 2, 2)
         if use_conv:
             self.op = conv_nd(
                 dims, self.channels, self.out_channels, 3, stride=stride, padding=1
@@ -240,7 +240,102 @@ class ResBlock(TimestepBlock):
             h = h + emb_out
             h = self.out_layers(h)
         return self.skip_connection(x) + h
+class AttentionBlock(nn.Module):
+    """
+    An attention block that allows spatial positions to attend to each other.
 
+    Originally ported from here, but adapted to the N-d case.
+    https://github.com/hojonathanho/diffusion/blob/1e0dceb3b3495bbe19116a5e1b3596cd0706c543/diffusion_tf/models/unet.py#L66.
+    """
+
+    def __init__(
+        self,
+        channels,
+        num_heads=1,
+        num_head_channels=-1,
+        use_checkpoint=False,
+        use_new_attention_order=False,
+    ):
+        super().__init__()
+        self.channels = channels
+        if num_head_channels == -1:
+            self.num_heads = num_heads
+        else:
+            assert (
+                channels % num_head_channels == 0
+            ), f"q,k,v channels {channels} is not divisible by num_head_channels {num_head_channels}"
+            self.num_heads = channels // num_head_channels
+        self.use_checkpoint = use_checkpoint
+        self.norm = normalization(channels)
+        self.qkv = conv_nd(1, channels, channels * 3, 1)
+
+        self.attention = QKVAttention(self.num_heads)
+
+        self.proj_out = zero_module(conv_nd(1, channels, channels, 1))
+
+    def forward(self, x):
+        return checkpoint(self._forward, (x,), self.parameters(), True)
+
+    def _forward(self, x):
+        b, c, *spatial = x.shape
+        x = x.reshape(b, c, -1)
+        h = x.float()
+        h = self.norm(h)
+        qkv = self.qkv(h)
+        h = self.attention(qkv)
+        h = self.proj_out(h)
+        return (x + h).reshape(b, c, *spatial)
+def count_flops_attn(model, _x, y):
+    """
+    A counter for the `thop` package to count the operations in an
+    attention operation.
+    Meant to be used like:
+        macs, params = thop.profile(
+            model,
+            inputs=(inputs, timestamps),
+            custom_ops={QKVAttention: QKVAttention.count_flops},
+        )
+    """
+    b, c, *spatial = y[0].shape
+    num_spatial = int(np.prod(spatial))
+    # We perform two matmuls with the same number of ops.
+    # The first computes the weight matrix, the second computes
+    # the combination of the value vectors.
+    matmul_ops = 2 * b * (num_spatial ** 2) * c
+    model.total_ops += th.DoubleTensor([matmul_ops])
+class QKVAttention(nn.Module):
+    """
+    A module which performs QKV attention and splits in a different order.
+    """
+
+    def __init__(self, n_heads):
+        super().__init__()
+        self.n_heads = n_heads
+
+    def forward(self, qkv):
+        """
+        Apply QKV attention.
+
+        :param qkv: an [N x (3 * H * C) x T] tensor of Qs, Ks, and Vs.
+        :return: an [N x (H * C) x T] tensor after attention.
+        """
+        bs, width, length = qkv.shape
+        assert width % (3 * self.n_heads) == 0
+        ch = width // (3 * self.n_heads)
+        q, k, v = qkv.chunk(3, dim=1)
+        scale = 1 / math.sqrt(math.sqrt(ch))
+        weight = th.einsum(
+            "bct,bcs->bts",
+            (q * scale).view(bs * self.n_heads, ch, length),
+            (k * scale).view(bs * self.n_heads, ch, length),
+        )  # More stable with f16 than dividing afterwards
+        weight = th.softmax(weight.float(), dim=-1).type(weight.dtype)
+        a = th.einsum("bts,bcs->bct", weight, v.reshape(bs * self.n_heads, ch, length))
+        return a.reshape(bs, -1, length)
+
+    @staticmethod
+    def count_flops(model, _x, y):
+        return count_flops_attn(model, _x, y)
 
 class Diff(nn.Module):
     """
@@ -259,6 +354,9 @@ class Diff(nn.Module):
     :param use_checkpoint: use gradient checkpointing to reduce memory usage.
     :param use_scale_shift_norm: use a FiLM-like conditioning mechanism.
     :param resblock_updown: use residual blocks for up/downsampling.
+    :param num_heads: the number of attention heads in each attention layer.
+    :param num_heads_channels: if specified, ignore num_heads and instead use
+                               a fixed channel width per attention head.
     """
 
     def __init__(
@@ -275,7 +373,9 @@ class Diff(nn.Module):
         use_fp16=False,
         use_scale_shift_norm=True,
         resblock_updown=False,
-        diffusion_steps=1000
+        diffusion_steps=1000,
+        num_heads=4,
+        num_head_channels=-1
     ):
         super().__init__()
 
@@ -283,11 +383,11 @@ class Diff(nn.Module):
                 # Channel configuration
         if channels == "H" or channels == "E":
             in_channels = 1
-            out_channels = 1
+            out_channels = 2 #double because LEARNED 
 
         elif channels == "HE":
             in_channels = 2
-            out_channels = 2
+            out_channels = 4 #double because LEARNED 
 
         else:
             raise ValueError(
@@ -302,8 +402,9 @@ class Diff(nn.Module):
         self.channel_mult = channel_mult
         self.conv_resample = conv_resample
         self.use_checkpoint = use_checkpoint
-        self.dtype = th.float16 if use_fp16 else th.float32
         self.diffusion_steps = diffusion_steps
+        self.num_heads = num_heads
+        self.num_head_channels = num_head_channels
         time_embed_dim = model_channels * 4
         self.time_embed = nn.Sequential(
             linear(model_channels, time_embed_dim),
@@ -369,6 +470,14 @@ class Diff(nn.Module):
                 use_checkpoint=use_checkpoint,
                 use_scale_shift_norm=use_scale_shift_norm,
             ),
+
+            AttentionBlock(
+                ch,
+                use_checkpoint=use_checkpoint,
+                num_heads=num_heads,
+                num_head_channels=num_head_channels,
+            ),
+
             ResBlock(
                 ch,
                 time_embed_dim,
@@ -448,7 +557,6 @@ class Diff(nn.Module):
         :param y: an [N] Tensor of labels, if class-conditional.
         :return: an [N x C x ...] Tensor of outputs.
         """
-
         if timesteps[0].item() > self.diffusion_steps:
             raise RuntimeError("timesteps larger than diffusion steps.",
                                timesteps[0].item(), self.diffusion_steps)
@@ -459,14 +567,22 @@ class Diff(nn.Module):
             timesteps, self.model_channels))
 
 
-        h = x.type(self.dtype)
-        for module in self.input_blocks:
+        h = x
+        #print("\n=== INPUT ===", h.shape)
+        for i, module in enumerate(self.input_blocks):
             h = module(h, emb)
+            #print(f"[input_block {i}] -> {h.shape}")
             hs.append(h)
         h = self.middle_block(h, emb)
-        for module in self.output_blocks:
-            h = th.cat([h, hs.pop()], dim=1)
+        #print("=== MIDDLE ===", h.shape)
+        for i, module in enumerate(self.output_blocks):
+            skip = hs.pop()
+            h = th.cat([h, skip], dim=1)
+            #print(f"[skip {i}] skip={skip.shape} cat-> {h.shape}")
             h = module(h, emb)
+            #print(f"[output_block {i}] -> {h.shape}")
         h = h.type(x.dtype)
-        return self.out(h)
+        out = self.out(h)
+        #print(f"final output size {out.shape}")
+        return out 
 

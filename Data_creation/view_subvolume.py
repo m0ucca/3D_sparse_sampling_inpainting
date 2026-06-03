@@ -70,4 +70,7 @@ napari.run()
 
 
 #python view_subvolume.py --subvolume "/media/rishabh/8750e5f0-bb20-4166-a89f-b35438027078/Data_Pathology_3D/subvolumes/train/full/c048_A_subvol_003.h5"
+#python view_subvolume.py --subvolume "/media/rishabh/8750e5f0-bb20-4166-a89f-b35438027078/Data_Pathology_3D/subvolumes/train/sparse/c048_A_subvol_003_sparse5.h5"
+#python view_subvolume.py --subvolume "/media/rishabh/8750e5f0-bb20-4166-a89f-b35438027078/Data_Pathology_3D/subvolumes/train/interpolated/c048_A_subvol_003_sparse5_interpolated.h5"
+#python view_subvolume.py --subvolume "/media/rishabh/SSD_1/Data_Pathology_3D/subvolumes/test/interpolated/c002_B_subvol_006_sparse5_interpolated.h5"
 
