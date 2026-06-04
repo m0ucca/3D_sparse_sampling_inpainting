@@ -91,9 +91,9 @@ def run_model(model, patch):
 def main():
 
     parser = argparse.ArgumentParser()
-    """
+
     parser.add_argument("--model_path",
-                        default="/home/rishabh/Desktop/3D_sparse_sampling_inpainting/densenet_exps_new/best_model_without_new_sampling_0_point_009277_val_loss.pth")
+                        default="/home/rishabh/Desktop/3D_sparse_sampling_inpainting/densenet_exps_new/best_model.pth")
 
     parser.add_argument("--volume",
                         default="/media/rishabh/SSD_1/Data_Pathology_3D/subvolumes/test/interpolated/c002_B_subvol_006_sparse5_interpolated.h5")
@@ -104,19 +104,7 @@ def main():
     parser.add_argument("--index", type=int, default=0)
 
     args = parser.parse_args()
-    """
-    parser.add_argument("--model_path",
-                        default="/home/rishabh/Desktop/3D_sparse_sampling_inpainting/densenet_exps_new/best_model_without_new_sampling_0_point_009277_val_loss.pth")
 
-    parser.add_argument("--volume",
-                        default="/media/rishabh/8750e5f0-bb20-4166-a89f-b35438027078/Data_Pathology_3D/subvolumes/val/interpolated/c012_B_subvol_013_sparse5_interpolated.h5")
-
-    parser.add_argument("--coords_path",
-                        default="/media/rishabh/8750e5f0-bb20-4166-a89f-b35438027078/Data_Pathology_3D/subvolumes/val/patch_coordinates_val_128.json")
-
-    parser.add_argument("--index", type=int, default=0)
-
-    args = parser.parse_args()
     print(f"Device: {device}")
 
 
@@ -158,11 +146,11 @@ def main():
 
         else:
             raise ValueError("Invalid channels config")
+    gt = gt.astype(np.float32)
+    print(f"GT shape: {gt.shape}")
     # =====================================================
     # LOAD INTERPOLATION MODEL
     # =====================================================
-    gt = gt.astype(np.float32)
-    print(f"GT shape: {gt.shape}")
     with h5py.File(interp_path, "r") as f_interp:
         if model_config["channels"] == "H":
             interp = f_interp["H"][:].astype(np.float32)
@@ -226,8 +214,6 @@ def main():
     # RECONSTRUCTION LOOP
     # =====================================================
     print(f"Reconstructing {len(meta)} patches...")
-
-    interp_path = volume_path
 
     dz, dy, dx = meta[0]["patch_size"]
 

@@ -44,8 +44,8 @@ config = {
     "learning_rate": 1e-4,
     "accum_steps" : 8,
     "channels": "HE", #or "H" or "HE"
-    "max_steps": 1000000,
-    "val_interval": 250,
+    "max_steps": 600000,
+    "val_interval": 500,
     "save_interval": 5000,
     "image_size":128,
     "model_channels":32,

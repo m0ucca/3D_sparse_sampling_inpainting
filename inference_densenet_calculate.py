@@ -125,9 +125,9 @@ def hfen_3d(gt, pred, sigma=1.0):
 def main():
 
     parser = argparse.ArgumentParser()
-    """
+
     parser.add_argument("--model_path",
-                        default="/home/rishabh/Desktop/3D_sparse_sampling_inpainting/densenet_exps_new/best_model_without_new_sampling_0_point_009277_val_loss.pth")
+                        default="/home/rishabh/Desktop/3D_sparse_sampling_inpainting/densenet_exps_new/best_model.pth")
 
     parser.add_argument("--volume",
                         default="/media/rishabh/SSD_1/Data_Pathology_3D/subvolumes/test/interpolated/c002_B_subvol_006_sparse5_interpolated.h5")
@@ -138,19 +138,7 @@ def main():
     parser.add_argument("--index", type=int, default=0)
 
     args = parser.parse_args()
-    """
-    parser.add_argument("--model_path",
-                        default="/home/rishabh/Desktop/3D_sparse_sampling_inpainting/densenet_exps_new/best_model_without_new_sampling_0_point_009277_val_loss.pth")
 
-    parser.add_argument("--volume",
-                        default="/media/rishabh/8750e5f0-bb20-4166-a89f-b35438027078/Data_Pathology_3D/subvolumes/val/interpolated/c012_B_subvol_013_sparse5_interpolated.h5")
-
-    parser.add_argument("--coords_path",
-                        default="/media/rishabh/8750e5f0-bb20-4166-a89f-b35438027078/Data_Pathology_3D/subvolumes/val/patch_coordinates_val_128.json")
-
-    parser.add_argument("--index", type=int, default=0)
-
-    args = parser.parse_args()
     print(f"Device: {device}")
 
 
@@ -177,7 +165,6 @@ def main():
     print(f"Interpolated: {interp_path}")
     print(f"GT: {full_path}")
 
-
     # =====================================================
     # LOAD GROUND TRUTH
     # =====================================================
@@ -190,7 +177,6 @@ def main():
             gt = np.stack([f_gt["H"][:], f_gt["E"][:]], axis=0)
 
     gt = gt.astype(np.float32)
-
 
     # =====================================================
     # LOAD INTERPOLATION
@@ -214,7 +200,6 @@ def main():
 
     if len(meta) == 0:
         raise ValueError("No patches found for this volume")
-
 
     # =====================================================
     # LOAD MODEL
@@ -291,19 +276,29 @@ def main():
     def eval_all(name, pred):
         print(f"\n{name}")
         print("\nH channel:")
-        print("PSNR:", psnr(gt[0], pred[0]))
-        print("SSIM:", ssim_3d(gt[0], pred[0]))
-        print("HFEN:", hfen_3d(gt[0], pred[0]))
+        psnr_h = psnr(gt[0], pred[0])
+        print("PSNR:", psnr_h)
+        ssim_h = ssim_3d(gt[0], pred[0])
+        print("SSIM:", ssim_h)
+        hfen_h = hfen_3d(gt[0], pred[0])
+        print("HFEN:", hfen_h)
 
         print("\nE channel:")
-        print("PSNR:", psnr(gt[1], pred[1]))
-        print("SSIM:", ssim_3d(gt[1], pred[1]))
-        print("HFEN:", hfen_3d(gt[1], pred[1]))
+        psnr_e = psnr(gt[1], pred[1])
+        print("PSNR:", psnr_e)
+        ssim_e = ssim_3d(gt[1], pred[1])
+        print("SSIM:", ssim_e)
+        hfen_e = hfen_3d(gt[1], pred[1])
+        print("HFEN:", hfen_e)
 
         print("\nMEAN:")
-        print("PSNR:", (psnr(gt[0], pred[0]) + psnr(gt[1], pred[1])) / 2)
-        print("SSIM:", (ssim_3d(gt[0], pred[0]) + ssim_3d(gt[1], pred[1])) / 2)
-        print("HFEN:", (hfen_3d(gt[0], pred[0]) + hfen_3d(gt[1], pred[1])) / 2)
+        psnr_mean = (psnr_h + psnr_e) / 2
+        ssim_mean = (ssim_h + ssim_e) / 2
+        hfen_mean = (hfen_h + hfen_e) / 2
+
+        print("PSNR:", psnr_mean)
+        print("SSIM:", ssim_mean)
+        print("HFEN:", hfen_mean)
 
     eval_all("MODEL", recon)
     eval_all("INTERPOLATION", interp)
