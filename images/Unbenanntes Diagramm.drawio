@@ -870,7 +870,7 @@
     </mxGraphModel>
   </diagram>
   <diagram name="DenseNet Blocks Details" id="P5R1sGeEqHBE0_1yPSj1">
-    <mxGraphModel dx="575" dy="395" grid="1" gridSize="5" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="575" pageHeight="630" math="1" shadow="0">
+    <mxGraphModel dx="694" dy="477" grid="1" gridSize="5" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="575" pageHeight="630" math="1" shadow="0">
       <root>
         <mxCell id="2gUQ93K5fehK9NukRlcI-0" />
         <mxCell id="2gUQ93K5fehK9NukRlcI-1" parent="2gUQ93K5fehK9NukRlcI-0" />
@@ -1844,7 +1844,7 @@
     </mxGraphModel>
   </diagram>
   <diagram name="Diffusion Blocks Details " id="ofMm_04NYzRXkztmZuEF">
-    <mxGraphModel dx="805" dy="553" grid="1" gridSize="5" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="575" pageHeight="630" math="0" shadow="0">
+    <mxGraphModel dx="671" dy="461" grid="1" gridSize="5" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="575" pageHeight="630" math="0" shadow="0">
       <root>
         <mxCell id="faclnvqtaSjL-9ECbW7y-0" />
         <mxCell id="faclnvqtaSjL-9ECbW7y-1" parent="faclnvqtaSjL-9ECbW7y-0" />
