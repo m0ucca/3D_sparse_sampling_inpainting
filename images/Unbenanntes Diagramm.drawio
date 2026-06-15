@@ -461,7 +461,7 @@
     </mxGraphModel>
   </diagram>
   <diagram name="DenseNet global" id="EsuypRbRZcsI1sxh8fwe">
-    <mxGraphModel dx="838" dy="576" grid="1" gridSize="1" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="492" pageHeight="630" math="0" shadow="0">
+    <mxGraphModel dx="694" dy="477" grid="1" gridSize="5" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="492" pageHeight="630" math="0" shadow="0">
       <root>
         <mxCell id="upor1ikrAuECyECbUq5M-0" />
         <mxCell id="upor1ikrAuECyECbUq5M-1" parent="upor1ikrAuECyECbUq5M-0" />
@@ -852,13 +852,13 @@
         <mxCell id="3flqWSj_SuKdJpk7V_LH-0" parent="upor1ikrAuECyECbUq5M-1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;aspect=fixed;fontSize=9;" value="&lt;font&gt;CA&lt;/font&gt;" vertex="1">
           <mxGeometry height="16" width="24" x="5" y="381" as="geometry" />
         </mxCell>
-        <mxCell id="3flqWSj_SuKdJpk7V_LH-3" parent="upor1ikrAuECyECbUq5M-1" style="text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;rounded=0;fontSize=9;" value="&lt;span&gt;Cross Attention&amp;nbsp;&lt;/span&gt;&lt;div&gt;&lt;span&gt;Block&lt;/span&gt;&lt;/div&gt;" vertex="1">
+        <mxCell id="3flqWSj_SuKdJpk7V_LH-3" parent="upor1ikrAuECyECbUq5M-1" style="text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;rounded=0;fontSize=9;" value="&lt;span&gt;Cross Attention&amp;nbsp;&lt;/span&gt;Block" vertex="1">
           <mxGeometry height="21" width="112" x="35" y="378.5" as="geometry" />
         </mxCell>
         <mxCell id="3flqWSj_SuKdJpk7V_LH-4" parent="upor1ikrAuECyECbUq5M-1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=light-dark(#7587FF,#FFFFFF);strokeColor=#0433FF;align=center;verticalAlign=middle;fontFamily=Helvetica;fontSize=12;fontColor=default;aspect=fixed;" value="" vertex="1">
           <mxGeometry height="3.98" width="24" x="5" y="506" as="geometry" />
         </mxCell>
-        <mxCell id="3flqWSj_SuKdJpk7V_LH-5" parent="upor1ikrAuECyECbUq5M-1" style="text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;rounded=0;fontFamily=Helvetica;fontSize=9;fontColor=default;" value="&lt;span&gt;Adaptive Average&amp;nbsp;&lt;/span&gt;&lt;div&gt;&lt;span&gt;Pooling&lt;/span&gt;&lt;/div&gt;" vertex="1">
+        <mxCell id="3flqWSj_SuKdJpk7V_LH-5" parent="upor1ikrAuECyECbUq5M-1" style="text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;rounded=0;fontFamily=Helvetica;fontSize=9;fontColor=default;" value="&lt;span&gt;Adaptive Average&amp;nbsp;&lt;/span&gt;Pooling" vertex="1">
           <mxGeometry height="21.01" width="110" x="35" y="492.48" as="geometry" />
         </mxCell>
       </root>
