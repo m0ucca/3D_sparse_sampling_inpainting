@@ -1844,7 +1844,7 @@
     </mxGraphModel>
   </diagram>
   <diagram name="Diffusion Blocks Details " id="ofMm_04NYzRXkztmZuEF">
-    <mxGraphModel dx="468" dy="321" grid="1" gridSize="5" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="575" pageHeight="630" math="0" shadow="0">
+    <mxGraphModel dx="559" dy="384" grid="1" gridSize="1" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="575" pageHeight="630" math="0" shadow="0">
       <root>
         <mxCell id="faclnvqtaSjL-9ECbW7y-0" />
         <mxCell id="faclnvqtaSjL-9ECbW7y-1" parent="faclnvqtaSjL-9ECbW7y-0" />
@@ -1966,13 +1966,7 @@
           <mxGeometry height="12.5" width="30" x="278" y="87" as="geometry" />
         </mxCell>
         <mxCell id="ywr1SmE3-q92XFfPMrrY-0" parent="faclnvqtaSjL-9ECbW7y-1" style="text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;rounded=0;" value="&lt;font face=&quot;Helvetica&quot; style=&quot;font-size: 11px;&quot;&gt;ResBlock&lt;/font&gt;" vertex="1">
-          <mxGeometry height="15" width="110" x="228" y="115" as="geometry" />
-        </mxCell>
-        <mxCell id="ywr1SmE3-q92XFfPMrrY-1" edge="1" parent="faclnvqtaSjL-9ECbW7y-1" style="endArrow=none;html=1;rounded=0;" value="">
-          <mxGeometry height="50" relative="1" width="50" as="geometry">
-            <mxPoint x="88" y="140" as="sourcePoint" />
-            <mxPoint x="545" y="140" as="targetPoint" />
-          </mxGeometry>
+          <mxGeometry height="15" width="110" x="261" y="115" as="geometry" />
         </mxCell>
       </root>
     </mxGraphModel>
