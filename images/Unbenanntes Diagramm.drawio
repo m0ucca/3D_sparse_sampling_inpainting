@@ -1653,6 +1653,12 @@
         <mxCell id="Os1OmA_HFrTaaIuJLf4Z-2" parent="wZnstYkW518LSPH4N2VB-1" style="text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;rounded=0;fontSize=9;" value="&lt;font&gt;Output Block&lt;/font&gt;" vertex="1">
           <mxGeometry height="16" width="102" x="35" y="485" as="geometry" />
         </mxCell>
+        <mxCell id="-FIDVTCe_5mpGVZZbxmn-0" edge="1" parent="wZnstYkW518LSPH4N2VB-1" style="endArrow=none;html=1;rounded=0;" value="">
+          <mxGeometry height="50" relative="1" width="50" as="geometry">
+            <mxPoint y="580" as="sourcePoint" />
+            <mxPoint x="575" y="580" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
       </root>
     </mxGraphModel>
   </diagram>
