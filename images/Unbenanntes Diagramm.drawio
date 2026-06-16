@@ -2275,7 +2275,7 @@
     </mxGraphModel>
   </diagram>
   <diagram name="Data_subvolumes" id="fbheIDRJ8_OaQDVoCuoQ">
-    <mxGraphModel dx="1269" dy="1107" grid="1" gridSize="1" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="575" pageHeight="630" math="0" shadow="0">
+    <mxGraphModel dx="1581" dy="1321" grid="1" gridSize="1" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="575" pageHeight="630" math="0" shadow="0">
       <root>
         <mxCell id="D7d-VJ7NtkxTw_x7J98y-0" />
         <mxCell id="D7d-VJ7NtkxTw_x7J98y-1" parent="D7d-VJ7NtkxTw_x7J98y-0" />
@@ -2380,9 +2380,6 @@
         </mxCell>
         <mxCell id="D7d-VJ7NtkxTw_x7J98y-89" parent="D7d-VJ7NtkxTw_x7J98y-1" style="text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;rounded=0;fontSize=9;" value="Z" vertex="1">
           <mxGeometry height="8" width="8" x="1" y="30" as="geometry" />
-        </mxCell>
-        <mxCell id="D7d-VJ7NtkxTw_x7J98y-90" parent="D7d-VJ7NtkxTw_x7J98y-1" style="shape=cube;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;darkOpacity=0.05;darkOpacity2=0.1;size=37;fillColor=none;strokeColor=#6c8ebf;strokeWidth=2;" value="" vertex="1">
-          <mxGeometry height="137" width="111" x="460" y="308" as="geometry" />
         </mxCell>
         <mxCell id="jb63Z3du1oFYGpzFm3UM-0" parent="D7d-VJ7NtkxTw_x7J98y-1" style="shape=cube;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;darkOpacity=0.05;darkOpacity2=0.1;size=9;fillColor=#d5e8d4;strokeColor=#82b366;" value="" vertex="1">
           <mxGeometry height="147" width="28" x="29" y="14" as="geometry" />
