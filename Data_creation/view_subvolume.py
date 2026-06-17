@@ -47,6 +47,10 @@ with h5py.File(args.subvolume, "r") as f:
 # Napari viewer
 # ====================
 viewer = napari.Viewer(ndisplay=3)
+viewer.dims.axis_labels = ["Z", "Y", "X"]
+voxel_size = (0.896, 0.896, 0.896)
+viewer.scale_bar.visible = True
+viewer.scale_bar.unit = "µm"
 
 viewer.add_image(
     H,

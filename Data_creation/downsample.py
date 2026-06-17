@@ -17,7 +17,7 @@ def downsample_volume(vol,mask):
     """
     Downsample a 3D volume
     """
-    kernel = (8,6,8)
+    kernel = (4,3,4) #get ~256 resolution
 
     vol = torch.from_numpy(vol).float()
     mask = torch.from_numpy(mask).float()
@@ -131,7 +131,7 @@ def main():
     parser = argparse.ArgumentParser(description="Interpolate sparse 3D volumes in Z-direction.")
     parser.add_argument("--data_folder", type=str, required=True, help="Folder containing input .h5 volumes")
     parser.add_argument("--output", type=str, default=None, help="Output folder for downsampled volumes")
-    parser.add_argument("--nproc", type=int, default=10, help="Number of parallel workers")
+    parser.add_argument("--nproc", type=int, default=15, help="Number of parallel workers")
     parser.add_argument("--step", type=int, default=5, help="Step for sparse slices")
     args = parser.parse_args()
 

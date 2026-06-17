@@ -53,7 +53,6 @@ def get_named_beta_schedule(schedule_name, num_diffusion_timesteps, use_scale):
         return np.linspace(
             beta_start, beta_end, num_diffusion_timesteps, dtype=np.float64
         )
-
 class ModelMeanType(enum.Enum):
     """
     Which type of output the model predicts.
@@ -294,7 +293,10 @@ class GaussianDiffusion:
                 self.sqrt_recip_alphas_cumprod, t, x_t.shape) * x_t
             - _extract_into_tensor(self.sqrt_recipm1_alphas_cumprod, t, x_t.shape) * eps
         )
-
+    def _scale_timesteps(self, t):
+        if self.rescale_timesteps:
+            return t.float() * (1000.0 / self.num_timesteps)
+        return t
     def condition_mean(self, cond_fn, p_mean_var, x, t, model_kwargs=None):
         """
         Compute the mean for the previous step, given a function cond_fn that

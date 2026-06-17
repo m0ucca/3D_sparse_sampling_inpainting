@@ -20,27 +20,56 @@ device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
 model_config = {
     "channels": "HE",   # IMPORTANT: now supports H, E, HE
-    "image_size":64,
-    "model_channels":64,
+    "image_size":128,
+    "model_channels":32,
     "num_res_blocks":2,
     "dropout":0,
-    "channel_mult":(1, 2, 3, 4),
+    "channel_mult":(1, 1, 2, 3, 4),
     "use_scale_shift_norm": True,
     "diffusion_steps":1000,
     "num_heads": 8
 }
-conf = SimpleNamespace(
-    inpa_inj_sched_prev=True,
-    inpa_inj_sched_prev_cumnoise=False,
-    schedule_jump_params={
-    "t_T": 250,
-    "n_sample": 1,
-    "jump_length": 10,
-    "jump_n_sample": 10
-},
-    inpa_inj_time_shift=1,
-    debug=SimpleNamespace(num_timesteps=0)
-)
+class Config(dict):
+    def __getattr__(self, key):
+        try:
+            value = self[key]
+            # nested dict -> auto wrap
+            if isinstance(value, dict):
+                return Config(value)
+            return value
+        except KeyError:
+            raise AttributeError(key)
+
+    def __setattr__(self, key, value):
+        self[key] = value
+
+    def get(self, key, default=None):
+        return super().get(key, default)
+
+    def pget(self, path, default=None):
+        cur = self
+        for part in path.split("."):
+            if isinstance(cur, dict):
+                cur = cur.get(part)
+            else:
+                return default
+            if cur is None:
+                return default
+        return cur
+conf = Config({
+    "inpa_inj_sched_prev": True,
+    "inpa_inj_sched_prev_cumnoise": False,
+    "schedule_jump_params": {
+        "t_T": 250,
+        "n_sample": 1,
+        "jump_length": 10,
+        "jump_n_sample": 2
+    },
+    "inpa_inj_time_shift": 1,
+    "debug": {
+        "num_timesteps": 0
+    }
+})
 # =========================================================
 # CALCULATE MASK
 # =========================================================
@@ -166,9 +195,9 @@ def hfen_3d(gt, pred, sigma=1.0):
 def main():
 
     parser = argparse.ArgumentParser()
-    parser.add_argument("--model_path", default="/home/rishabh/Desktop/3D_sparse_sampling_inpainting/densenet_exps_new/model_final.pth")
+    parser.add_argument("--model_path", default="/home/rishabh/Desktop/3D_sparse_sampling_inpainting/diff_exps_new/best_model.pth")
     parser.add_argument("--volume", default="/media/rishabh/SSD_1/Data_Pathology_3D/subvolumes/test/sparse/c002_B_subvol_006_sparse5.h5")
-    parser.add_argument("--coords_path", default="/media/rishabh/SSD_1/Data_Pathology_3D/subvolumes/test/patch_coordinates_test_128.json")
+    parser.add_argument("--coords_path", default="/media/rishabh/SSD_1/Data_Pathology_3D/subvolumes/test/patch_coordinates_test_128_overlap_25.json")
     parser.add_argument("--index", type=int, default=0)
 
     args = parser.parse_args()
@@ -374,3 +403,5 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+#python inference_repaint_calculate.py 

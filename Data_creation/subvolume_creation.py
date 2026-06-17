@@ -186,7 +186,7 @@ def extract_subvolumes(
                 data=sub_h,
                 compression="gzip",
                 compression_opts=4,
-                chunks = (32, 64, 64)
+                chunks = (128, 128, 128)
             )
 
             f.create_dataset(
@@ -194,7 +194,7 @@ def extract_subvolumes(
                 data=sub_e,
                 compression="gzip",
                 compression_opts=4,
-                chunks = (32, 64, 64)
+                chunks = (128, 128, 128)
             )
 
             f.attrs["z_start"] = z_start

@@ -383,3 +383,5 @@ if __name__ == "__main__":
 # run with tmux:
 #tmux 
 #torchrun --nproc_per_node=2 train_densenet.py
+
+#add the end pkill -f wandb if used tmux

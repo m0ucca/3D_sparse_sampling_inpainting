@@ -6,6 +6,8 @@ import random
 import json
 from collections import defaultdict
 from torch.utils.data import Dataset, DataLoader, Sampler 
+import time
+
 
 # =========================================================
 # TRAINING SAMPLING LOGIC
@@ -68,7 +70,8 @@ class PatchDataset(Dataset):
         meta,
         full_dir,
         interp_dir=None,
-        mode="dense", # dense or diffusion
+        global_dir=None,
+        mode="dense", # dense or diffusion or dense_global
         channels="H",
         val_subset_size=None
     ):
@@ -82,6 +85,8 @@ class PatchDataset(Dataset):
         self.mode = mode
         #fixed validation subset
         self.val_subset_size = val_subset_size
+
+        self.global_dir = global_dir
 
         if val_subset_size is not None:
             rng = random.Random(42)
@@ -108,7 +113,7 @@ class PatchDataset(Dataset):
 
     # -----------------------------------------------------
     def _load_h5_patch(self, path, z, y, x, dz, dy, dx):
-        with h5py.File(path, "r") as f:
+        with h5py.File(path, "r", swmr=True, libver="latest") as f:
             # -----------------------------------------
             # CHANNEL HANDLING
             # -----------------------------------------
@@ -166,6 +171,61 @@ class PatchDataset(Dataset):
                 inp = torch.from_numpy(inp.astype(np.float32)).unsqueeze(0)
                 gt  = torch.from_numpy(gt.astype(np.float32)).unsqueeze(0)
             return inp, gt
+        elif self.mode == "dense_global":
+            input_path = os.path.join(self.interp_dir, f"{vol_id}_sparse5_interpolated.h5")
+            inp = self._load_h5_patch(
+                input_path,
+                z, y, x,
+                dz, dy, dx
+            )
+
+            gt = self._load_h5_patch(
+                full_path,
+                z, y, x,
+                dz, dy, dx
+            )
+            global_path = os.path.join(self.global_dir,f"{vol_id}_sparse5_downsampled.h5")
+            #t0 = time.time()
+            with h5py.File(global_path, "r", swmr=True, libver="latest") as f:
+
+                if self.channels == "H":
+                    h = f["H"][:]
+                    confidence = f["confidence"][:]   
+
+                    gVol = np.stack(
+                        [h, confidence],
+                        axis=0
+                    )
+                elif self.channels == "E":
+                    e = f["E"][:]
+                    confidence = f["confidence"][:]   
+
+                    gVol = np.stack(
+                        [e, confidence],
+                        axis=0
+                    )
+                elif self.channels == "HE":
+
+                    h = f["H"][:]
+                    e = f["E"][:]
+
+                    confidence = f["confidence"][:]   
+
+                    gVol = np.stack(
+                        [h, e, confidence],
+                        axis=0
+                    )
+                #print("gVol load:", time.time() - t0)
+            # CONVERT TO TENSOR
+            if self.channels == "HE":
+                inp = torch.from_numpy(inp.astype(np.float32))
+                gt  = torch.from_numpy(gt.astype(np.float32))
+                gVol = torch.from_numpy(gVol.astype(np.float32))
+            else:
+                inp = torch.from_numpy(inp.astype(np.float32)).unsqueeze(0)
+                gt  = torch.from_numpy(gt.astype(np.float32)).unsqueeze(0)
+                gVol = torch.from_numpy(gVol.astype(np.float32))
+            return inp, gt, gVol
         elif self.mode == "diffusion":
                 inp = self._load_h5_patch(
                     full_path,
@@ -192,7 +252,8 @@ class PatchDataset(Dataset):
 def load_and_process_data(
     data_root,
     batch_size=32,
-    num_workers=5,
+    num_workers=4,
+    prefetch_factor=2,
     mode="dense",
     channels="H",
     total_training_steps=150000
@@ -202,7 +263,14 @@ def load_and_process_data(
     """
     train_full = os.path.join(data_root, "train/full")
     train_interp = os.path.join(data_root, "train/interpolated")
+    if mode == "dense_global":
+        train_global="/media/rishabh/3886cc6f-c5b1-41b9-8e44-b22a71ef2d75/subvolumes/train/downsampled_256"
+    else:
+        train_global=None
+
     if mode == "dense":
+        train_meta_path = os.path.join(data_root, "train", "patch_coordinates_train_128.json")
+    elif mode == "dense_global":
         train_meta_path = os.path.join(data_root, "train", "patch_coordinates_train_128.json")
     elif mode == "diffusion":
         train_meta_path = os.path.join(data_root, "train", "patch_coordinates_train_128.json")
@@ -214,7 +282,14 @@ def load_and_process_data(
     #train_meta = train_meta[:10] #debugging only!!!!!!!! #debug
     val_full = os.path.join(data_root, "val/full")
     val_interp = os.path.join(data_root, "val/interpolated")
+    if mode == "dense_global":
+        val_global = "/media/rishabh/3886cc6f-c5b1-41b9-8e44-b22a71ef2d75/subvolumes/val/downsampled_256"
+    else:
+        val_global=None
+
     if mode == "dense":
+        val_meta_path = os.path.join(data_root, "val", "patch_coordinates_val_128.json")
+    elif mode == "dense_global":
         val_meta_path = os.path.join(data_root, "val", "patch_coordinates_val_128.json")
     elif mode == "diffusion":
         val_meta_path = os.path.join(data_root, "val", "patch_coordinates_val_128.json")
@@ -226,6 +301,7 @@ def load_and_process_data(
         meta=train_meta,
         full_dir=train_full,
         interp_dir=train_interp,
+        global_dir=train_global,
         mode=mode,
         channels=channels,
         val_subset_size=None
@@ -235,6 +311,7 @@ def load_and_process_data(
         meta=val_meta,
         full_dir=val_full,
         interp_dir=val_interp,
+        global_dir=val_global,
         mode=mode,
         channels=channels,
         val_subset_size=1000
@@ -256,6 +333,7 @@ def load_and_process_data(
         num_workers=num_workers,
         pin_memory=True,
         persistent_workers=True,
+        prefetch_factor=prefetch_factor,
         drop_last=True
     )
 
@@ -265,7 +343,8 @@ def load_and_process_data(
         shuffle=False,
         num_workers=num_workers,
         pin_memory=True,
-        persistent_workers=True
+        persistent_workers=True,
+        prefetch_factor=prefetch_factor
     )
 
     return train_loader, val_loader, train_dataset, val_dataset

@@ -4,55 +4,25 @@ import argparse
 import h5py
 import json
 from pathlib import Path
-import napari
 import re
-from types import SimpleNamespace
-from src.model_repaint import Diff
-from src.gaussian_diffusion_repaint import (GaussianDiffusion,get_named_beta_schedule,ModelMeanType,ModelVarType,LossType)
+import napari
+from src.model_densenet import DenseNet
 from tqdm import tqdm
+
+
 # =========================================================
 # CONFIG
 # =========================================================
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
 model_config = {
-    "channels": "HE",   # IMPORTANT: now supports H, E, HE
-    "image_size":64,
-    "model_channels":64,
-    "num_res_blocks":2,
-    "dropout":0,
-    "channel_mult":(1, 2, 3, 4),
-    "use_scale_shift_norm": True,
-    "diffusion_steps":1000,
-    "num_heads": 8
+    "num_dense_blocks": 5,
+    "num_layers_per_block": 5,
+    "number_of_channels": 10,
+    "channels": "HE",   # supports H, E, HE
+    "n_heads": 4
 }
-conf = SimpleNamespace(
-    inpa_inj_sched_prev=True,
-    inpa_inj_sched_prev_cumnoise=False,
-    schedule_jump_params={
-    "t_T": 250,
-    "n_sample": 1,
-    "jump_length": 10,
-    "jump_n_sample": 10
-},
-    inpa_inj_time_shift=1,
-    debug=SimpleNamespace(num_timesteps=0)
-)
-# =========================================================
-# CALCULATE MASK
-# =========================================================
-def create_mask(z_start, depth, height, width, channels, stride=5):
 
-    mask = np.zeros((channels, depth, height, width), dtype=np.float32)
-
-    for local_z in range(depth):
-
-        global_z = z_start + local_z
-
-        if global_z % stride == 0:
-            mask[:, local_z, :, :] = 1.0
-
-    return mask
 
 # =========================================================
 # GAUSSIAN WEIGHTS (for overlap fusion)
@@ -78,6 +48,7 @@ def gaussian_3d(dz, dy, dx):
         gx[None, None, :]
     ).astype(np.float32)
 
+
 # =========================================================
 # LOAD PATCH
 # =========================================================
@@ -96,34 +67,23 @@ def load_patch(f, z, y, x, dz, dy, dx, channels):
         h = f["H"][z:z+dz, y:y+dy, x:x+dx]
         e = f["E"][z:z+dz, y:y+dy, x:x+dx]
         return np.stack([h, e], axis=0).astype(np.float32)
-    
+
+
 # =========================================================
 # MODEL INFERENCE
 # =========================================================
-def run_model(model,diffusion,patch_tensor, mask_tensor):
+def run_model(model, patch):
     """
     Runs inference for a single patch.
     """
-    result = diffusion.p_sample_loop(
-        model,
-        shape=patch_tensor.shape,
-        model_kwargs={
-            "gt": patch_tensor,
-            "gt_keep_mask": mask_tensor
-        },
-        device=device,
-        progress=True,
-        return_all=False,
-        conf=conf
-    )
+    patch = torch.from_numpy(patch).unsqueeze(0).to(device)
 
-    pred = result.detach().cpu().numpy()
-    pred = pred[0]   # removes batch dim
-    # [-1,1] -> [0,1]
-    pred = (pred + 1.0) / 2.0
-    pred = np.clip(pred, 0, 1)
+    with torch.inference_mode():
+        with torch.cuda.amp.autocast():
+            pred = model(patch)
 
-    return pred
+    return pred[0].cpu().numpy()
+
 
 # =========================================================
 # MAIN
@@ -131,33 +91,41 @@ def run_model(model,diffusion,patch_tensor, mask_tensor):
 def main():
 
     parser = argparse.ArgumentParser()
-    parser.add_argument("--model_path", default="/home/rishabh/Desktop/3D_sparse_sampling_inpainting/densenet_exps_new/model_final.pth")
-    parser.add_argument("--volume", default="/media/rishabh/SSD_1/Data_Pathology_3D/subvolumes/test/sparse/c002_B_subvol_006_sparse5.h5")
-    parser.add_argument("--coords_path", default="/media/rishabh/SSD_1/Data_Pathology_3D/subvolumes/test/patch_coordinates_test_128.json")
+
+    parser.add_argument("--model_path",
+                        default="/home/rishabh/Desktop/3D_sparse_sampling_inpainting/densenet_exps_new/best_model.pth")
+
+    parser.add_argument("--volume",
+                        default="/media/rishabh/SSD_1/Data_Pathology_3D/subvolumes/test/interpolated/c002_B_subvol_006_sparse5_interpolated.h5")
+
+    parser.add_argument("--coords_path",
+                        default="/media/rishabh/SSD_1/Data_Pathology_3D/subvolumes/test/patch_coordinates_test_128_overlap_25.json")
+
     parser.add_argument("--index", type=int, default=0)
 
     args = parser.parse_args()
 
     print(f"Device: {device}")
 
+
     # =====================================================
     # IDENTIFY VOLUME
     # =====================================================
     volume_path = Path(args.volume)
-    volume_id = Path(volume_path).stem
+    volume_id = volume_path.stem
     volume_id = re.sub(r"_sparse\d+", "", volume_id)
+    volume_id = volume_id.replace("_interpolated", "").replace("_full", "")
 
     print(f"Volume ID: {volume_id}")
+
     # =====================================================
     # PATHS
     # =====================================================
-    
-    base_dir = volume_path.parent.parent   # test/
-    sparse_path = volume_path  # already given full file
-
+    volume_dir = volume_path.parent
+    base_dir = volume_dir.parent 
+    interp_path = volume_path
     full_path = base_dir / "full" / f"{volume_id}.h5"
-
-    print(f"Sparse: {sparse_path}")
+    print(f"Interpolated: {interp_path}")
     print(f"Full GT:       {full_path}")
     # =====================================================
     # LOAD FULL GROUND TRUTH VOLUME
@@ -181,19 +149,19 @@ def main():
     gt = gt.astype(np.float32)
     print(f"GT shape: {gt.shape}")
     # =====================================================
-    # LOAD SPARSE MODEL
+    # LOAD INTERPOLATION MODEL
     # =====================================================
-    with h5py.File(sparse_path, "r") as f_sparse:
+    with h5py.File(interp_path, "r") as f_interp:
         if model_config["channels"] == "H":
-            sparse = f_sparse["H"][:].astype(np.float32)
+            interp = f_interp["H"][:].astype(np.float32)
 
         elif model_config["channels"] == "E":
-            sparse = f_sparse["E"][:].astype(np.float32)
+            interp = f_interp["E"][:].astype(np.float32)
 
         elif model_config["channels"] == "HE":
-            h = f_sparse["H"][:]
-            e = f_sparse["E"][:]
-            sparse = np.stack([h, e], axis=0).astype(np.float32)
+            h = f_interp["H"][:]
+            e = f_interp["E"][:]
+            interp = np.stack([h, e], axis=0).astype(np.float32)
     # =====================================================
     # LOAD PATCH METADATA
     # =====================================================
@@ -204,31 +172,26 @@ def main():
 
     if len(meta) == 0:
         raise ValueError(f"No patches found for volume {volume_id}")
+
+
     # =====================================================
     # LOAD MODEL
     # =====================================================
     print("Loading model...")
 
-    model = Diff(
-        image_size=model_config["image_size"],
+    model = DenseNet(
+        num_dense_blocks=model_config["num_dense_blocks"],
+        num_layers_per_block=model_config["num_layers_per_block"],
         channels=model_config["channels"],
-        model_channels=model_config["model_channels"],
-        num_res_blocks=model_config["num_res_blocks"],
-        dropout=model_config["dropout"],
-        channel_mult=model_config["channel_mult"],
-        conv_resample=True,
-        dims=3,
-        use_checkpoint=False,
-        use_fp16=False,
-        use_scale_shift_norm=model_config["use_scale_shift_norm"],
-        resblock_updown=False,
-        diffusion_steps=model_config["diffusion_steps"],
-        num_heads=model_config["num_heads"]
+        number_of_channels=model_config["number_of_channels"],
+        n_heads=model_config["n_heads"]
     ).to(device)
 
     ckpt = torch.load(args.model_path, map_location=device)
     model.load_state_dict(ckpt["ema_model"])
     model.eval()
+
+
     # =====================================================
     # DETERMINE FULL VOLUME SIZE
     # =====================================================
@@ -238,27 +201,15 @@ def main():
 
     channels = model_config["channels"]
     out_ch = 2 if channels == "HE" else 1
+
+
     # =====================================================
     # ALLOCATION
     # =====================================================
     recon = np.zeros((out_ch, max_z, max_y, max_x), dtype=np.float32)
     weight = np.zeros((1, max_z, max_y, max_x), dtype=np.float32)
-    # =====================================================
-    # CREATE DIFFUSION
-    # =====================================================
-    betas = get_named_beta_schedule(
-        "linear",
-        model_config["diffusion_steps"],
-        use_scale=True
-    )
 
-    diffusion = GaussianDiffusion(
-        betas=betas,
-        model_mean_type=ModelMeanType.EPSILON,
-        model_var_type=ModelVarType.LEARNED, #or FIXED_SMALL
-        loss_type=LossType.MSE,
-        conf=conf
-    )
+
     # =====================================================
     # RECONSTRUCTION LOOP
     # =====================================================
@@ -278,35 +229,31 @@ def main():
         z, y, x = item["start_coord"]
         dz, dy, dx = item["patch_size"]
 
-        patch = sparse[:, z:z+dz, y:y+dy, x:x+dx]
-        patch_tensor = torch.from_numpy(patch).unsqueeze(0).to(device)
-        # [0,1] -> [-1,1]
-        patch_tensor = patch_tensor * 2.0 - 1.0
-        C, D, H, W = patch.shape
-        mask = create_mask(
-            z_start=z,
-            depth=D,
-            height=H,
-            width=W,
-            channels=C,
-            stride=5
-        )
-        mask_tensor = torch.from_numpy(mask).unsqueeze(0).to(device)
-        pred = run_model(model, diffusion, patch_tensor, mask_tensor)
+        patch = interp[:, z:z+dz, y:y+dy, x:x+dx]
+        pred = run_model(model, patch)
+
+
         recon[:, z:z+dz, y:y+dy, x:x+dx] += pred * w_exp
         weight[:, z:z+dz, y:y+dy, x:x+dx] += w
+
     # =====================================================
     # NORMALIZATION
     # =====================================================
     print("Normalizing final volume...")
 
     recon = recon / (weight + 1e-8)
+
+
     # =====================================================
-    # VISUALIZATION (NAPARI ISO RENDERING)
+    # VISUALIZATION
     # =====================================================
     print("Launching Napari...")
 
     viewer = napari.Viewer(ndisplay=3)
+    viewer.dims.axis_labels = ["Z", "Y", "X"]
+    voxel_size = (0.896, 0.896, 0.896)
+    viewer.scale_bar.visible = True
+    viewer.scale_bar.unit = "µm"
 
     # HE 
     if model_config["channels"] == "HE":
@@ -316,7 +263,8 @@ def main():
             rendering="iso",
             colormap="blue",
             opacity=0.6,
-            iso_threshold=0.2
+            iso_threshold=0.2,
+            scale=voxel_size
         )
 
         viewer.add_image(
@@ -325,7 +273,28 @@ def main():
             rendering="iso",
             colormap="pink",
             opacity=0.6,
-            iso_threshold=0.2
+            iso_threshold=0.2,
+            scale=voxel_size
+        )
+        #interpolation 
+        viewer.add_image(
+            interp[0],
+            name="Interp H",
+            rendering="iso",
+            colormap="blue",
+            opacity=0.6,
+            iso_threshold=0.2,
+            scale=voxel_size
+        )
+
+        viewer.add_image(
+            interp[1],
+            name="Interp E",
+            rendering="iso",
+            colormap="pink",
+            opacity=0.6,
+            iso_threshold=0.2,
+            scale=voxel_size
         )
         # PREDICTION
         viewer.add_image(
@@ -334,7 +303,8 @@ def main():
             rendering="iso",
             colormap="blue",
             opacity=0.6,
-            iso_threshold=0.2
+            iso_threshold=0.2,
+            scale=voxel_size
         )
 
         viewer.add_image(
@@ -343,7 +313,8 @@ def main():
             rendering="iso",
             colormap="pink",
             opacity=0.6,
-            iso_threshold=0.2
+            iso_threshold=0.2,
+            scale=voxel_size
         )
     elif model_config["channels"] == "H":
         viewer.add_image(
@@ -352,7 +323,17 @@ def main():
             rendering="iso",
             colormap="blue",
             opacity=0.6,
-            iso_threshold=0.2
+            iso_threshold=0.2,
+            scale=voxel_size
+        )
+        viewer.add_image(
+            interp,
+            name="Interp H",
+            rendering="iso",
+            colormap="blue",
+            opacity=0.6,
+            iso_threshold=0.2,
+            scale=voxel_size
         )
         viewer.add_image(
             recon[0],
@@ -360,7 +341,8 @@ def main():
             rendering="iso",
             colormap="blue",
             opacity=0.6,
-            iso_threshold=0.2
+            iso_threshold=0.2,
+            scale=voxel_size
         )
     elif model_config["channels"] == "E":
         viewer.add_image(
@@ -369,7 +351,17 @@ def main():
             rendering="iso",
             colormap="pink",
             opacity=0.6,
-            iso_threshold=0.2
+            iso_threshold=0.2,
+            scale=voxel_size
+        )
+        viewer.add_image(
+            interp,
+            name="Interp E",
+            rendering="iso",
+            colormap="pink",
+            opacity=0.6,
+            iso_threshold=0.2,
+            scale=voxel_size
         )
         viewer.add_image(
             recon[0],
@@ -377,7 +369,8 @@ def main():
             rendering="iso",
             colormap="pink",
             opacity=0.6,
-            iso_threshold=0.2
+            iso_threshold=0.2,
+            scale=voxel_size
         )
     else:
         raise ValueError("Invalid channel config")

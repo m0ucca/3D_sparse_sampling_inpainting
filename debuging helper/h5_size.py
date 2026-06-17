@@ -77,3 +77,6 @@ if __name__ == "__main__":
     args = parser.parse_args()
 
     scan_h5_shapes(args.folder, args.key)
+
+#python h5_size.py "/media/rishabh/SSD_1/Data_Pathology_3D/subvolumes/test/downsampled_256"
+#python h5_size.py "/media/rishabh/8750e5f0-bb20-4166-a89f-b35438027078/Data_Pathology_3D/subvolumes/train/full"
