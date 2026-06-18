@@ -3641,9 +3641,6 @@
         <mxCell id="is9n5cZkOVC6gVIRC9Zy-2" parent="1a52NOVvcHpvccHr8DWl-1" style="shape=cube;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;darkOpacity=0.05;darkOpacity2=0.1;size=3;fillColor=#d5e8d4;strokeColor=#7E3F03;strokeWidth=1;fontFamily=TeX Gyre Pagella;" value="" vertex="1">
           <mxGeometry height="12" width="12" x="202" y="2" as="geometry" />
         </mxCell>
-        <mxCell id="1a52NOVvcHpvccHr8DWl-45" parent="1a52NOVvcHpvccHr8DWl-1" style="text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;rounded=0;fontFamily=TeX Gyre Pagella;" value="&lt;span style=&quot;font-size: 11px;&quot;&gt;Patch&lt;/span&gt;" vertex="1">
-          <mxGeometry height="15" width="49" x="517" y="165" as="geometry" />
-        </mxCell>
         <mxCell id="jwRDKDGzLN3mT4mbCs2G-0" parent="1a52NOVvcHpvccHr8DWl-1" style="shape=trapezoid;perimeter=trapezoidPerimeter;whiteSpace=wrap;html=1;fixedSize=1;direction=south;size=10.25;fillColor=#dae8fc;strokeColor=#6c8ebf;" value="" vertex="1">
           <mxGeometry height="56" width="25" x="60" y="5" as="geometry" />
         </mxCell>
