@@ -1,0 +1,581 @@
+import torch
+import numpy as np
+import argparse
+import h5py
+import json
+from pathlib import Path
+import re
+import sys
+import os
+
+sys.path.append(os.path.abspath(".."))
+from src.model_densenet import DenseNet, DenseNet_with_global
+from tqdm import tqdm
+import pandas as pd
+from skimage.metrics import structural_similarity as ssim
+from scipy.ndimage import gaussian_laplace
+from concurrent.futures import ProcessPoolExecutor
+import multiprocessing
+import torch.nn.functional as F
+from torchmetrics.functional.image import structural_similarity_index_measure as ssim_pt
+from concurrent.futures import ThreadPoolExecutor
+
+
+# =========================================================
+# CONFIG
+# =========================================================
+
+model_config = {
+    "num_dense_blocks": 5,
+    "num_layers_per_block": 5,
+    "number_of_channels": 10,
+    "channels": "HE",   # supports H, E, HE
+    "n_heads": 4
+}
+
+
+# =========================================================
+# GAUSSIAN WEIGHTS (for patch blending)
+# =========================================================
+def gaussian_1d(length, sigma=None):
+    """Creates a 1D Gaussian window for smooth blending."""
+    if sigma is None:
+        sigma = length / 6
+
+    x = np.arange(length)
+    center = (length - 1) / 2
+    g = np.exp(-0.5 * ((x - center) / sigma) ** 2)
+    return g
+
+
+def gaussian_3d(dz, dy, dx):
+    """Creates a 3D Gaussian weight volume."""
+    gz = gaussian_1d(dz)
+    gy = gaussian_1d(dy)
+    gx = gaussian_1d(dx)
+
+    return (
+        gz[:, None, None] *
+        gy[None, :, None] *
+        gx[None, None, :]
+    ).astype(np.float32)
+
+# =========================================================
+# MODEL INFERENCE
+# =========================================================
+def run_model(model, patch,g_vol,device):
+    """
+    Runs inference for a single patch.
+    """
+    if g_vol is None:
+        patch = torch.from_numpy(patch).unsqueeze(0).to(device)
+
+        with torch.inference_mode():
+            with torch.autocast(device_type="cuda"):
+                pred = model(patch)
+    else:
+        patch = torch.from_numpy(patch).unsqueeze(0).to(device)
+        with torch.inference_mode():
+            with torch.autocast(device_type="cuda"):
+                pred = model(patch, g_vol)
+
+    return pred[0].cpu().numpy()
+
+
+# =========================================================
+# METRICS
+# =========================================================
+def psnr(gt, pred, max_val=None):
+    """Peak Signal-to-Noise Ratio."""
+    mse = np.mean((gt - pred) ** 2)
+    if max_val is None:
+        max_val = gt.max()
+    return 10 * np.log10((max_val ** 2) / (mse + 1e-8))
+
+
+def ssim_3d(gt, pred):
+    """Computes SSIM slice-wise along Z-axis."""
+    scores = []
+
+    for z in range(gt.shape[0]):
+        gt_z = gt[z]
+        pr_z = pred[z]
+
+        scores.append(
+            ssim(gt_z, pr_z, data_range=1)
+        )
+
+    return float(np.mean(scores))
+
+
+def hfen_3d(gt, pred, sigma=1.5):
+    """High Frequency Error Norm using Laplacian of Gaussian."""
+    gt_log = gaussian_laplace(gt, sigma=sigma)
+    pr_log = gaussian_laplace(pred, sigma=sigma)
+
+    return np.linalg.norm(gt_log - pr_log) / (np.linalg.norm(gt_log) + 1e-8)
+
+# =====================================================
+# PROCCESING FOR EACH VOLUME
+# =====================================================
+def process_volume(volume_path, model_local,model_global, args,meta,device):
+
+    # =====================================================
+    # IDENTIFY VOLUME ID
+    # =====================================================
+    volume_id = volume_path.stem
+    volume_id = re.sub(r"_sparse\d+", "", volume_id)
+    volume_id = volume_id.replace("_interpolated", "").replace("_full", "")
+    # =====================================================
+    # PATH SETUP
+    # =====================================================
+    volume_dir = volume_path.parent
+    base_dir = volume_dir.parent
+
+    interp_path = volume_path
+    full_path = base_dir / "full" / f"{volume_id}.h5"
+    global_path = base_dir / "downsampled_256" / f"{volume_id}_sparse5_downsampled.h5"
+    # =====================================================
+    # LOAD GROUND TRUTH
+    # =====================================================
+    with h5py.File(full_path, "r") as f_gt:
+        if model_config["channels"] == "H":
+            gt = f_gt["H"][:]
+        elif model_config["channels"] == "E":
+            gt = f_gt["E"][:]
+        elif model_config["channels"] == "HE":
+            gt = np.stack([f_gt["H"][:], f_gt["E"][:]], axis=0)
+
+    gt = gt.astype(np.float32)
+
+    # =====================================================
+    # LOAD INTERPOLATION
+    # =====================================================
+    with h5py.File(interp_path, "r") as f_interp:
+        if model_config["channels"] == "H":
+            interp = f_interp["H"][:].astype(np.float32)
+        elif model_config["channels"] == "E":
+            interp = f_interp["E"][:].astype(np.float32)
+        elif model_config["channels"] == "HE":
+            interp = np.stack([f_interp["H"][:], f_interp["E"][:]], axis=0).astype(np.float32)
+
+
+    # =====================================================
+    # LOAD PATCH METADATA
+    # =====================================================
+
+    volume_meta = [m for m in meta if m["volume_id"] == volume_id]
+
+    if len(volume_meta) == 0:
+        raise ValueError("No patches found for this volume")
+
+
+    # =====================================================
+    # LOAD DOWNSAMPLED GLOBAL VOLUME 
+    # =====================================================
+    with h5py.File(global_path, "r", swmr=True, libver="latest") as f:
+
+        if model_config["channels"] == "H":
+            h = f["H"][:]
+            confidence = f["confidence"][:]   
+
+            g_vol = np.stack(
+                [h, confidence],
+                axis=0
+            )
+        elif model_config["channels"] == "E":
+            e = f["E"][:]
+            confidence = f["confidence"][:]   
+
+            g_vol = np.stack(
+                [e, confidence],
+                axis=0
+            )
+        elif model_config["channels"] == "HE":
+
+            h = f["H"][:]
+            e = f["E"][:]
+
+            confidence = f["confidence"][:]   
+
+            g_vol = np.stack(
+                [h, e, confidence],
+                axis=0
+            )
+        g_vol = torch.from_numpy(g_vol.astype(np.float32)).unsqueeze(0).to(device)
+
+    # =====================================================
+    # VOLUME SIZE
+    # =====================================================
+    max_x = max(m["start_coord"][2] + m["patch_size"][2] for m in volume_meta)
+    max_y = max(m["start_coord"][1] + m["patch_size"][1] for m in volume_meta)
+    max_z = max(m["start_coord"][0] + m["patch_size"][0] for m in volume_meta)
+
+    out_ch = 2 if model_config["channels"] == "HE" else 1
+
+
+    # =====================================================
+    # ALLOCATE OUTPUT
+    # =====================================================
+    recon_global = np.zeros((out_ch, max_z, max_y, max_x), dtype=np.float32)
+    weight_global = np.zeros((1, max_z, max_y, max_x), dtype=np.float32)
+    recon_local = np.zeros((out_ch, max_z, max_y, max_x), dtype=np.float32)
+    weight_local = np.zeros((1, max_z, max_y, max_x), dtype=np.float32)
+
+
+    # =====================================================
+    # GAUSSIAN WINDOW
+    # =====================================================
+    dz, dy, dx = volume_meta[0]["patch_size"]
+    w = gaussian_3d(dz, dy, dx)
+
+    if out_ch > 1:
+        w_exp = np.repeat(w[None, ...], out_ch, axis=0)
+    else:
+        w_exp = w[None, ...]
+
+
+    # =====================================================
+    # RECONSTRUCTION LOOP
+    # =====================================================
+    tqdm.write("Running patch inference...")
+    for item in tqdm(volume_meta,total=len(volume_meta), desc="Reconstructing volume", unit="patch",leave=False):
+
+        z, y, x = item["start_coord"]
+        dz, dy, dx = item["patch_size"]
+
+        patch = interp[:, z:z+dz, y:y+dy, x:x+dx]
+        pred_local = run_model(model_local, patch, None,device)
+        pred_global = run_model(model_global, patch, g_vol,device)
+
+        recon_global[:, z:z+dz, y:y+dy, x:x+dx] += pred_global * w_exp
+        recon_local[:, z:z+dz, y:y+dy, x:x+dx] += pred_local * w_exp
+
+        weight_global[:, z:z+dz, y:y+dy, x:x+dx] += w       
+        weight_local[:, z:z+dz, y:y+dy, x:x+dx] += w
+
+
+    # =====================================================
+    # NORMALIZATION
+    # =====================================================
+    recon_global = recon_global / (weight_global + 1e-8)
+    recon_local = recon_local / (weight_local + 1e-8)
+
+
+    # =====================================================
+    # METRICS COMPARISON
+    # =====================================================
+    tqdm.write(f"calculate metrics for {volume_id}")
+    def eval(pred):
+        with ThreadPoolExecutor(max_workers=6) as executor:
+            f_psnr_h = executor.submit(psnr, gt[0], pred[0])
+            f_ssim_h = executor.submit(ssim_3d, gt[0], pred[0]) 
+            f_hfen_h = executor.submit(hfen_3d, gt[0], pred[0])
+
+            f_psnr_e = executor.submit(psnr, gt[1], pred[1])
+            f_ssim_e = executor.submit(ssim_3d, gt[1], pred[1]) 
+            f_hfen_e = executor.submit(hfen_3d, gt[1], pred[1])
+
+            psnr_h = f_psnr_h.result()
+            ssim_h = f_ssim_h.result()
+            hfen_h = f_hfen_h.result()
+
+            psnr_e = f_psnr_e.result()
+            ssim_e = f_ssim_e.result()
+            hfen_e = f_hfen_e.result()
+
+        psnr_mean = (psnr_h + psnr_e) / 2
+        ssim_mean = (ssim_h + ssim_e) / 2
+        hfen_mean = (hfen_h + hfen_e) / 2
+        
+        return psnr_h, ssim_h, hfen_h, psnr_e, ssim_e, hfen_e, psnr_mean, ssim_mean, hfen_mean
+
+
+    psnr_h,ssim_h,hfen_h,psnr_e,ssim_e,hfen_e,psnr_mean,ssim_mean,hfen_mean=eval(recon_local)
+    psnr_h_global,ssim_h_global,hfen_h_global,psnr_e_global,ssim_e_global,hfen_e_global,psnr_mean_global,ssim_mean_global,hfen_mean_global=eval(recon_global)
+    interp_psnr_h,interp_ssim_h,interp_hfen_h,interp_psnr_e,interp_ssim_e,interp_hfen_e,interp_psnr_mean,interp_ssim_mean,interp_hfen_mean=eval(interp)
+
+    return {
+        "volume_id": volume_id,
+
+        "model_local_psnr_h": psnr_h,
+        "model_local_ssim_h": ssim_h,
+        "model_local_hfen_h": hfen_h,
+
+        "model_local_psnr_e": psnr_e,
+        "model_local_ssim_e": ssim_e,
+        "model_local_hfen_e": hfen_e,
+
+        "model_local_psnr_mean": psnr_mean,
+        "model_local_ssim_mean": ssim_mean,
+        "model_local_hfen_mean": hfen_mean,
+
+        "model_global_psnr_h": psnr_h_global,
+        "model_global_ssim_h": ssim_h_global,
+        "model_global_hfen_h": hfen_h_global,
+
+        "model_global_psnr_e": psnr_e_global,
+        "model_global_ssim_e": ssim_e_global,
+        "model_global_hfen_e": hfen_e_global,
+
+        "model_global_psnr_mean": psnr_mean_global,
+        "model_global_ssim_mean": ssim_mean_global,
+        "model_global_hfen_mean": hfen_mean_global,
+
+        "interp_psnr_h": interp_psnr_h,
+        "interp_ssim_h": interp_ssim_h,
+        "interp_hfen_h": interp_hfen_h,
+
+        "interp_psnr_e": interp_psnr_e,
+        "interp_ssim_e": interp_ssim_e,
+        "interp_hfen_e": interp_hfen_e,
+
+        "interp_psnr_mean": interp_psnr_mean,
+        "interp_ssim_mean": interp_ssim_mean,
+        "interp_hfen_mean": interp_hfen_mean,
+    }
+# =========================================================
+# WORKERS
+# =========================================================
+def worker(gpu_id,
+           volume_list,
+           args,
+           meta):
+    device = torch.device(f"cuda:{gpu_id}")
+    print(f"GPU {gpu_id}: processing {len(volume_list)} volumes")
+
+    model_global = DenseNet_with_global(
+    num_dense_blocks=model_config["num_dense_blocks"],
+    num_layers_per_block=model_config["num_layers_per_block"],
+    channels=model_config["channels"],
+    number_of_channels=model_config["number_of_channels"],
+    n_heads=model_config["n_heads"]
+    ).to(device)
+
+    model_local = DenseNet(
+        num_dense_blocks=model_config["num_dense_blocks"],
+        num_layers_per_block=model_config["num_layers_per_block"],
+        channels=model_config["channels"],
+        number_of_channels=model_config["number_of_channels"],
+        n_heads=model_config["n_heads"]
+        ).to(device)    
+
+    ckpt_global = torch.load(args.model_path_global, map_location=device)
+    model_global.load_state_dict(ckpt_global["ema_model"])
+    model_global.eval()
+
+    ckpt_local = torch.load(args.model_path_local, map_location=device)
+    model_local.load_state_dict(ckpt_local["ema_model"])
+    model_local.eval()
+
+    results = []
+    for volume_path in tqdm(
+            volume_list,
+            total=len(volume_list),
+            desc=f"GPU {gpu_id}",
+            position=gpu_id,
+            leave=True):
+        
+        result = process_volume(
+            volume_path,
+            model_local,
+            model_global,
+            args,
+            meta,
+            device
+        )
+
+        results.append(result)
+
+    return results
+
+# =========================================================
+# MAIN PIPELINE
+# =========================================================
+def main():
+
+    parser = argparse.ArgumentParser()
+
+    parser.add_argument("--model_path_local",
+                        default="/home/rishabh/Desktop/3D_sparse_sampling_inpainting/densenet_exps_new/best_model.pth")
+    parser.add_argument("--model_path_global",
+                        default="/home/rishabh/Desktop/3D_sparse_sampling_inpainting/densenet_with_global_exps_new/best_model.pth")
+    parser.add_argument("--volume_dir",
+                        default="/media/rishabh/SSD_1/Data_Pathology_3D/subvolumes/test/interpolated")
+    parser.add_argument("--volume_dir_out",
+                        default="/home/rishabh/Desktop/3D_sparse_sampling_inpainting/results")
+
+    parser.add_argument("--coords_path",
+                        default="/media/rishabh/SSD_1/Data_Pathology_3D/subvolumes/test/patch_coordinates_test_128_overlap_25.json")
+
+   
+
+    args = parser.parse_args()
+
+    volume_paths = sorted(
+    Path(args.volume_dir).glob("*.h5"))
+    #volume_paths = volume_paths[:4]
+
+    print(f"Found {len(volume_paths)} volumes")
+    #split task on 2 gpus 
+    if torch.cuda.device_count() == 0:
+        raise RuntimeError("No CUDA GPUs found")
+
+    n_gpus = torch.cuda.device_count()
+
+    print(f"Found {n_gpus} GPUs")
+    volume_splits = [
+    volume_paths[i::n_gpus]
+    for i in range(n_gpus)]
+
+    # =====================================================
+    # LOAD COORDINATES
+    # =====================================================
+    with open(args.coords_path, "r") as f:
+        meta = json.load(f)
+    # =====================================================
+    # MAIN LOOP
+    # =====================================================
+    all_results = []
+
+    with ProcessPoolExecutor(max_workers=n_gpus) as executor:
+
+        futures = []
+
+        for gpu_id in range(n_gpus):
+
+            futures.append(
+                executor.submit(
+                    worker,
+                    gpu_id,
+                    volume_splits[gpu_id],
+                    args,
+                    meta
+                )
+            )
+
+        for future in futures:
+            all_results.extend(future.result())
+    print("Finished all volumes")
+    # =====================================================
+    # SAVING AND SUMMARY
+    # =====================================================
+    output_dir = Path(args.volume_dir_out)
+    output_dir.mkdir(parents=True, exist_ok=True)
+    df = pd.DataFrame(all_results)
+    #get overlap_percentage
+    coord_name = Path(args.coords_path).stem
+    suffix = coord_name.split("_")[-2] + "_" + coord_name.split("_")[-1]
+
+    df_model_local = df[
+        ["volume_id"] +
+        [c for c in df.columns if c.startswith("model_local")]
+    ].copy()
+    df_model_global = df[
+        ["volume_id"] +
+        [c for c in df.columns if c.startswith("model_global")]
+    ].copy()
+
+    df_model_local.rename(
+        columns={
+            c: c.replace("model_local_", "")
+            for c in df_model_local.columns
+            if c.startswith("model_local")
+        },
+        inplace=True
+    )
+
+    df_model_global.rename(
+        columns={
+            c: c.replace("model_global_", "")
+            for c in df_model_global.columns
+            if c.startswith("model_global")
+        },
+        inplace=True
+    )
+
+    df_interp = df[
+        ["volume_id"] +
+        [c for c in df.columns if c.startswith("interp_")]
+    ].copy()
+
+    df_interp.rename(
+        columns={
+            c: c.replace("interp_", "")
+            for c in df_interp.columns
+            if c.startswith("interp_")
+        },
+        inplace=True
+    )
+    df_model_local.to_parquet(
+        output_dir / f"results_model_local_{suffix}.parquet",
+        index=False
+    )
+
+    df_model_global.to_parquet(
+        output_dir / f"results_model_global_{suffix}.parquet",
+        index=False
+    )
+
+    df_interp.to_parquet(
+        output_dir / f"results_interpolation_{suffix}.parquet",
+        index=False
+    )
+    df_model_local.to_csv(
+        output_dir / f"results_model_local_{suffix}.csv",
+        index=False
+    )
+
+    df_model_global.to_csv(
+        output_dir / f"results_model_global_{suffix}.csv",
+        index=False
+    )
+
+    df_interp.to_csv(
+        output_dir / f"results_interpolation_{suffix}.csv",
+        index=False
+    )
+    summary = {}
+
+    for prefix, d in [
+            ("model_local", df_model_local),
+            ("model_global", df_model_global),
+            ("interp", df_interp)]:
+
+        for metric in [
+                "psnr_h", "psnr_e", "psnr_mean",
+                "ssim_h", "ssim_e", "ssim_mean",
+                "hfen_h", "hfen_e", "hfen_mean"]:
+
+            summary[f"{prefix}_{metric}_mean"] = float(d[metric].mean())
+            summary[f"{prefix}_{metric}_std"] = float(d[metric].std())
+    def print_summary(name, prefix):
+
+        print(f"\n=== {name} ===")
+
+        print("\nH Channel")
+        print(f"PSNR : {summary[f'{prefix}_psnr_h_mean']:.2f} ± {summary[f'{prefix}_psnr_h_std']:.2f}")
+        print(f"SSIM : {summary[f'{prefix}_ssim_h_mean']:.4f} ± {summary[f'{prefix}_ssim_h_std']:.4f}")
+        print(f"HFEN : {summary[f'{prefix}_hfen_h_mean']:.4f} ± {summary[f'{prefix}_hfen_h_std']:.4f}")
+
+        print("\nE Channel")
+        print(f"PSNR : {summary[f'{prefix}_psnr_e_mean']:.2f} ± {summary[f'{prefix}_psnr_e_std']:.2f}")
+        print(f"SSIM : {summary[f'{prefix}_ssim_e_mean']:.4f} ± {summary[f'{prefix}_ssim_e_std']:.4f}")
+        print(f"HFEN : {summary[f'{prefix}_hfen_e_mean']:.4f} ± {summary[f'{prefix}_hfen_e_std']:.4f}")
+
+        print("\nMean (H+E)")
+        print(f"PSNR : {summary[f'{prefix}_psnr_mean_mean']:.2f} ± {summary[f'{prefix}_psnr_mean_std']:.2f}")
+        print(f"SSIM : {summary[f'{prefix}_ssim_mean_mean']:.4f} ± {summary[f'{prefix}_ssim_mean_std']:.4f}")
+        print(f"HFEN : {summary[f'{prefix}_hfen_mean_mean']:.4f} ± {summary[f'{prefix}_hfen_mean_std']:.4f}")
+    print_summary("LOCAL MODEL", "model_local")
+    print_summary("GLOBAL MODEL", "model_global")
+    print_summary("INTERPOLATION", "interp")
+    with open(output_dir / f"summary_{suffix}.json", "w") as f:
+        json.dump(summary, f, indent=4)
+ 
+
+if __name__ == "__main__":
+    multiprocessing.set_start_method("spawn", force=True)
+    main()
+
+#python inference_densenet_calculate_all_volumes.py 

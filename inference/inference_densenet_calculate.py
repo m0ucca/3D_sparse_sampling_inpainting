@@ -5,8 +5,11 @@ import h5py
 import json
 from pathlib import Path
 import re
-import napari
-from src.model_densenet import DenseNet
+import sys
+import os
+
+sys.path.append(os.path.abspath(".."))
+from src.model_densenet import DenseNet, DenseNet_with_global
 from tqdm import tqdm
 
 from skimage.metrics import structural_similarity as ssim
@@ -55,32 +58,23 @@ def gaussian_3d(dz, dy, dx):
 
 
 # =========================================================
-# LOAD PATCH FROM VOLUME
-# =========================================================
-def load_patch(f, z, y, x, dz, dy, dx, channels):
-    """Extracts a 3D patch from H5 volume."""
-    if channels == "H":
-        return f["H"][z:z+dz, y:y+dy, x:x+dx].astype(np.float32)
-
-    elif channels == "E":
-        return f["E"][z:z+dz, y:y+dy, x:x+dx].astype(np.float32)
-
-    elif channels == "HE":
-        h = f["H"][z:z+dz, y:y+dy, x:x+dx]
-        e = f["E"][z:z+dz, y:y+dy, x:x+dx]
-        return np.stack([h, e], axis=0).astype(np.float32)
-
-
-# =========================================================
 # MODEL INFERENCE
 # =========================================================
-def run_model(model, patch):
-    """Runs forward pass for a single patch."""
-    patch = torch.from_numpy(patch).unsqueeze(0).to(device)
+def run_model(model, patch,g_vol):
+    """
+    Runs inference for a single patch.
+    """
+    if g_vol is None:
+        patch = torch.from_numpy(patch).unsqueeze(0).to(device)
 
-    with torch.inference_mode():
-        with torch.cuda.amp.autocast():
-            pred = model(patch)
+        with torch.inference_mode():
+            with torch.cuda.amp.autocast():
+                pred = model(patch)
+    else:
+        patch = torch.from_numpy(patch).unsqueeze(0).to(device)
+        with torch.inference_mode():
+            with torch.cuda.amp.autocast():
+                pred = model(patch, g_vol)
 
     return pred[0].cpu().numpy()
 
@@ -127,7 +121,7 @@ def main():
     parser = argparse.ArgumentParser()
 
     parser.add_argument("--model_path",
-                        default="/home/rishabh/Desktop/3D_sparse_sampling_inpainting/densenet_exps_new/model_step62000.pth")
+                        default="/home/rishabh/Desktop/3D_sparse_sampling_inpainting/densenet_exps_new/best_model.pth")
 
     parser.add_argument("--volume",
                         default="/media/rishabh/SSD_1/Data_Pathology_3D/subvolumes/test/interpolated/c002_B_subvol_006_sparse5_interpolated.h5")
@@ -136,6 +130,7 @@ def main():
                         default="/media/rishabh/SSD_1/Data_Pathology_3D/subvolumes/test/patch_coordinates_test_128_overlap_25.json")
 
     parser.add_argument("--index", type=int, default=0)
+    parser.add_argument("--with_global", action="store_true") # without this argument it is inference without globall information
 
     args = parser.parse_args()
 
@@ -161,10 +156,10 @@ def main():
 
     interp_path = volume_path
     full_path = base_dir / "full" / f"{volume_id}.h5"
-
+    global_path = base_dir / "downsampled_256" / f"{volume_id}_sparse5_downsampled.h5"
     print(f"Interpolated: {interp_path}")
     print(f"GT: {full_path}")
-
+    print(f"Global: {global_path}")
     # =====================================================
     # LOAD GROUND TRUTH
     # =====================================================
@@ -204,19 +199,79 @@ def main():
     # =====================================================
     # LOAD MODEL
     # =====================================================
-    model = DenseNet(
+    print("Loading model...")
+    path_parts = Path(args.model_path).parts
+
+    if args.with_global:
+        if "densenet_with_global_exps_new" not in path_parts:
+            raise ValueError(
+                f"model_path must be inside a 'densenet_with_global_exps_new' directory. "
+                f"Got: {args.model_path}"
+            )
+        model = DenseNet_with_global(
         num_dense_blocks=model_config["num_dense_blocks"],
         num_layers_per_block=model_config["num_layers_per_block"],
         channels=model_config["channels"],
         number_of_channels=model_config["number_of_channels"],
         n_heads=model_config["n_heads"]
-    ).to(device)
+        ).to(device)
+        print("Model: DenseNet_with_global")
+    else:
+        if "densenet_exps_new" not in path_parts:
+            raise ValueError(
+                f"model_path must be inside a 'densenet_exps_new' directory. "
+                f"Got: {args.model_path}"
+            )
 
+        model = DenseNet(
+            num_dense_blocks=model_config["num_dense_blocks"],
+            num_layers_per_block=model_config["num_layers_per_block"],
+            channels=model_config["channels"],
+            number_of_channels=model_config["number_of_channels"],
+            n_heads=model_config["n_heads"]
+            ).to(device)    
+        print("Model: DenseNet")
+    
     ckpt = torch.load(args.model_path, map_location=device)
     model.load_state_dict(ckpt["ema_model"])
     model.eval()
 
+    # =====================================================
+    # LOAD DOWNSAMPLED GLOBAEL VOLUME 
+    # =====================================================
+    if args.with_global: 
+        with h5py.File(global_path, "r", swmr=True, libver="latest") as f:
 
+            if model_config["channels"] == "H":
+                h = f["H"][:]
+                confidence = f["confidence"][:]   
+
+                g_vol = np.stack(
+                    [h, confidence],
+                    axis=0
+                )
+            elif model_config["channels"] == "E":
+                e = f["E"][:]
+                confidence = f["confidence"][:]   
+
+                g_vol = np.stack(
+                    [e, confidence],
+                    axis=0
+                )
+            elif model_config["channels"] == "HE":
+
+                h = f["H"][:]
+                e = f["E"][:]
+
+                confidence = f["confidence"][:]   
+
+                g_vol = np.stack(
+                    [h, e, confidence],
+                    axis=0
+                )
+            g_vol = torch.from_numpy(g_vol.astype(np.float32)).unsqueeze(0).to(device)
+    else:
+        g_vol=None
     # =====================================================
     # VOLUME SIZE
     # =====================================================
@@ -256,7 +311,7 @@ def main():
         dz, dy, dx = item["patch_size"]
 
         patch = interp[:, z:z+dz, y:y+dy, x:x+dx]
-        pred = run_model(model, patch)
+        pred = run_model(model, patch, g_vol)
 
         recon[:, z:z+dz, y:y+dy, x:x+dx] += pred * w_exp
         weight[:, z:z+dz, y:y+dy, x:x+dx] += w
@@ -306,3 +361,6 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+#python inference_densenet_calculate.py 
+#python inference_densenet_calculate.py --with_global --model_path "/home/rishabh/Desktop/3D_sparse_sampling_inpainting/densenet_with_global_exps_new/best_model.pth"

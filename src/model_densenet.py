@@ -646,7 +646,6 @@ class DenseNet_with_global(nn.Module):
         #print("After bottleneck:", x.shape)
         #Self Attention
         x = self.attention(x)
-
         #Encode gloabl information 
         global_features = self.gVol_encoder(x_gVol)
         
@@ -674,7 +673,7 @@ class DenseNet_with_global(nn.Module):
             #print(f"After up_block {i}:", x.shape)
             #secodn crossattention
             
-            if i == 0:
+            if i == 0:            
                 x = self.cross_attention_up1(x, global_features)
             
         # Final reconstruction

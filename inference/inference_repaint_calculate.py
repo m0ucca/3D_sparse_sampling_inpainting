@@ -4,7 +4,6 @@ import argparse
 import h5py
 import json
 from pathlib import Path
-import napari
 import re
 from types import SimpleNamespace
 from src.model_repaint import Diff

@@ -6,7 +6,12 @@ import json
 from pathlib import Path
 import re
 import napari
+import sys
+import os
+
+sys.path.append(os.path.abspath(".."))
 from src.model_densenet import DenseNet
+from src.model_densenet import DenseNet_with_global
 from tqdm import tqdm
 
 
@@ -50,37 +55,23 @@ def gaussian_3d(dz, dy, dx):
 
 
 # =========================================================
-# LOAD PATCH
-# =========================================================
-def load_patch(f, z, y, x, dz, dy, dx, channels):
-    """
-    Loads a 3D patch from H5 file.
-    Supports H, E, HE channels.
-    """
-    if channels == "H":
-        return f["H"][z:z+dz, y:y+dy, x:x+dx].astype(np.float32)
-
-    elif channels == "E":
-        return f["E"][z:z+dz, y:y+dy, x:x+dx].astype(np.float32)
-
-    elif channels == "HE":
-        h = f["H"][z:z+dz, y:y+dy, x:x+dx]
-        e = f["E"][z:z+dz, y:y+dy, x:x+dx]
-        return np.stack([h, e], axis=0).astype(np.float32)
-
-
-# =========================================================
 # MODEL INFERENCE
 # =========================================================
-def run_model(model, patch):
+def run_model(model, patch,g_vol):
     """
     Runs inference for a single patch.
     """
-    patch = torch.from_numpy(patch).unsqueeze(0).to(device)
+    if g_vol is None:
+        patch = torch.from_numpy(patch).unsqueeze(0).to(device)
 
-    with torch.inference_mode():
-        with torch.cuda.amp.autocast():
-            pred = model(patch)
+        with torch.inference_mode():
+            with torch.cuda.amp.autocast():
+                pred = model(patch)
+    else:
+        patch = torch.from_numpy(patch).unsqueeze(0).to(device)
+        with torch.inference_mode():
+            with torch.cuda.amp.autocast():
+                pred = model(patch, g_vol)
 
     return pred[0].cpu().numpy()
 
@@ -92,16 +83,19 @@ def main():
 
     parser = argparse.ArgumentParser()
 
-    parser.add_argument("--model_path",
+    parser.add_argument("--model_path_local",
                         default="/home/rishabh/Desktop/3D_sparse_sampling_inpainting/densenet_exps_new/best_model.pth")
+    parser.add_argument("--model_path_global",
+                        default="/home/rishabh/Desktop/3D_sparse_sampling_inpainting/densenet_with_global_exps_new/best_model.pth")
 
     parser.add_argument("--volume",
                         default="/media/rishabh/SSD_1/Data_Pathology_3D/subvolumes/test/interpolated/c002_B_subvol_006_sparse5_interpolated.h5")
 
     parser.add_argument("--coords_path",
-                        default="/media/rishabh/SSD_1/Data_Pathology_3D/subvolumes/test/patch_coordinates_test_128_overlap_25.json")
+                        default="/media/rishabh/SSD_1/Data_Pathology_3D/subvolumes/test/patch_coordinates_test_128_overlap_0.json")
 
     parser.add_argument("--index", type=int, default=0)
+
 
     args = parser.parse_args()
 
@@ -125,8 +119,10 @@ def main():
     base_dir = volume_dir.parent 
     interp_path = volume_path
     full_path = base_dir / "full" / f"{volume_id}.h5"
+    global_path = base_dir / "downsampled_256" / f"{volume_id}_sparse5_downsampled.h5"
     print(f"Interpolated: {interp_path}")
     print(f"Full GT:       {full_path}")
+    print(f"Global: {global_path}")
     # =====================================================
     # LOAD FULL GROUND TRUTH VOLUME
     # =====================================================
@@ -175,21 +171,69 @@ def main():
 
 
     # =====================================================
-    # LOAD MODEL
+    # LOAD MODELS
     # =====================================================
     print("Loading model...")
 
-    model = DenseNet(
+
+
+    model_global = DenseNet_with_global(
+    num_dense_blocks=model_config["num_dense_blocks"],
+    num_layers_per_block=model_config["num_layers_per_block"],
+    channels=model_config["channels"],
+    number_of_channels=model_config["number_of_channels"],
+    n_heads=model_config["n_heads"]
+    ).to(device)
+
+    model_local = DenseNet(
         num_dense_blocks=model_config["num_dense_blocks"],
         num_layers_per_block=model_config["num_layers_per_block"],
         channels=model_config["channels"],
         number_of_channels=model_config["number_of_channels"],
         n_heads=model_config["n_heads"]
-    ).to(device)
+        ).to(device)    
+    
+    ckpt_global = torch.load(args.model_path_global, map_location=device)
+    model_global.load_state_dict(ckpt_global["ema_model"])
+    model_global.eval()
 
-    ckpt = torch.load(args.model_path, map_location=device)
-    model.load_state_dict(ckpt["ema_model"])
-    model.eval()
+    ckpt_local = torch.load(args.model_path_local, map_location=device)
+    model_local.load_state_dict(ckpt_local["ema_model"])
+    model_local.eval()
+
+    # =====================================================
+    # LOAD DOWNSAMPLED GLOBAEL VOLUME 
+    # =====================================================
+    with h5py.File(global_path, "r", swmr=True, libver="latest") as f:
+
+        if model_config["channels"] == "H":
+            h = f["H"][:]
+            confidence = f["confidence"][:]   
+
+            g_vol = np.stack(
+                [h, confidence],
+                axis=0
+            )
+        elif model_config["channels"] == "E":
+            e = f["E"][:]
+            confidence = f["confidence"][:]   
+
+            g_vol = np.stack(
+                [e, confidence],
+                axis=0
+            )
+        elif model_config["channels"] == "HE":
+
+            h = f["H"][:]
+            e = f["E"][:]
+
+            confidence = f["confidence"][:]   
+
+            g_vol = np.stack(
+                [h, e, confidence],
+                axis=0
+            )
+        g_vol = torch.from_numpy(g_vol.astype(np.float32)).unsqueeze(0).to(device)
 
 
     # =====================================================
@@ -206,8 +250,10 @@ def main():
     # =====================================================
     # ALLOCATION
     # =====================================================
-    recon = np.zeros((out_ch, max_z, max_y, max_x), dtype=np.float32)
-    weight = np.zeros((1, max_z, max_y, max_x), dtype=np.float32)
+    recon_global = np.zeros((out_ch, max_z, max_y, max_x), dtype=np.float32)
+    weight_global = np.zeros((1, max_z, max_y, max_x), dtype=np.float32)
+    recon_local = np.zeros((out_ch, max_z, max_y, max_x), dtype=np.float32)
+    weight_local = np.zeros((1, max_z, max_y, max_x), dtype=np.float32)
 
 
     # =====================================================
@@ -230,18 +276,23 @@ def main():
         dz, dy, dx = item["patch_size"]
 
         patch = interp[:, z:z+dz, y:y+dy, x:x+dx]
-        pred = run_model(model, patch)
+        pred_local = run_model(model_local, patch, None)
+        pred_global = run_model(model_global, patch, g_vol)
 
+        recon_global[:, z:z+dz, y:y+dy, x:x+dx] += pred_global * w_exp
+        recon_local[:, z:z+dz, y:y+dy, x:x+dx] += pred_local * w_exp
 
-        recon[:, z:z+dz, y:y+dy, x:x+dx] += pred * w_exp
-        weight[:, z:z+dz, y:y+dy, x:x+dx] += w
+        weight_global[:, z:z+dz, y:y+dy, x:x+dx] += w       
+        weight_local[:, z:z+dz, y:y+dy, x:x+dx] += w
+
 
     # =====================================================
     # NORMALIZATION
     # =====================================================
-    print("Normalizing final volume...")
+    print("Normalizing final volumes...")
+    recon_global = recon_global / (weight_global + 1e-8)
+    recon_local = recon_local / (weight_local + 1e-8)
 
-    recon = recon / (weight + 1e-8)
 
 
     # =====================================================
@@ -262,7 +313,7 @@ def main():
             name="GT H",
             rendering="iso",
             colormap="blue",
-            opacity=0.6,
+            opacity=1,
             iso_threshold=0.2,
             scale=voxel_size
         )
@@ -272,7 +323,7 @@ def main():
             name="GT E",
             rendering="iso",
             colormap="pink",
-            opacity=0.6,
+            opacity=1,
             iso_threshold=0.2,
             scale=voxel_size
         )
@@ -282,7 +333,7 @@ def main():
             name="Interp H",
             rendering="iso",
             colormap="blue",
-            opacity=0.6,
+            opacity=1,
             iso_threshold=0.2,
             scale=voxel_size
         )
@@ -292,27 +343,47 @@ def main():
             name="Interp E",
             rendering="iso",
             colormap="pink",
-            opacity=0.6,
+            opacity=1,
             iso_threshold=0.2,
             scale=voxel_size
         )
         # PREDICTION
         viewer.add_image(
-            recon[0],
-            name="Pred H",
+            recon_local[0],
+            name="Pred Local H",
             rendering="iso",
             colormap="blue",
-            opacity=0.6,
+            opacity=1,
             iso_threshold=0.2,
             scale=voxel_size
         )
 
         viewer.add_image(
-            recon[1],
-            name="Pred E",
+            recon_local[1],
+            name="Pred Local E",
             rendering="iso",
             colormap="pink",
-            opacity=0.6,
+            opacity=1,
+            iso_threshold=0.2,
+            scale=voxel_size
+        )
+        # PREDICTION
+        viewer.add_image(
+            recon_global[0],
+            name="Pred Global H",
+            rendering="iso",
+            colormap="blue",
+            opacity=1,
+            iso_threshold=0.2,
+            scale=voxel_size
+        )
+
+        viewer.add_image(
+            recon_global[1],
+            name="Pred Global E",
+            rendering="iso",
+            colormap="pink",
+            opacity=1,
             iso_threshold=0.2,
             scale=voxel_size
         )
@@ -322,7 +393,7 @@ def main():
             name="GT H",
             rendering="iso",
             colormap="blue",
-            opacity=0.6,
+            opacity=1,
             iso_threshold=0.2,
             scale=voxel_size
         )
@@ -331,16 +402,25 @@ def main():
             name="Interp H",
             rendering="iso",
             colormap="blue",
-            opacity=0.6,
+            opacity=1,
             iso_threshold=0.2,
             scale=voxel_size
         )
         viewer.add_image(
-            recon[0],
-            name="Pred H",
+            recon_local[0],
+            name="Pred Local H",
             rendering="iso",
             colormap="blue",
-            opacity=0.6,
+            opacity=1,
+            iso_threshold=0.2,
+            scale=voxel_size
+        )
+        viewer.add_image(
+            recon_global[0],
+            name="Pred Global H",
+            rendering="iso",
+            colormap="blue",
+            opacity=1,
             iso_threshold=0.2,
             scale=voxel_size
         )
@@ -350,7 +430,7 @@ def main():
             name="GT E",
             rendering="iso",
             colormap="pink",
-            opacity=0.6,
+            opacity=1,
             iso_threshold=0.2,
             scale=voxel_size
         )
@@ -359,19 +439,28 @@ def main():
             name="Interp E",
             rendering="iso",
             colormap="pink",
-            opacity=0.6,
+            opacity=1,
             iso_threshold=0.2,
             scale=voxel_size
         )
         viewer.add_image(
-            recon[0],
-            name="Pred E",
+            recon_local[0],
+            name="Pred Local E",
             rendering="iso",
             colormap="pink",
-            opacity=0.6,
+            opacity=1,
             iso_threshold=0.2,
             scale=voxel_size
         )
+        viewer.add_image(
+            recon_global[0],
+            name="Pred Global E",
+            rendering="iso",
+            colormap="pink",
+            opacity=1,
+            iso_threshold=0.2,
+            scale=voxel_size
+        )        
     else:
         raise ValueError("Invalid channel config")
 
@@ -380,3 +469,5 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+#python inference_densenet_visualize.py 
