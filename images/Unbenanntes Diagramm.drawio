@@ -5156,7 +5156,7 @@
     </mxGraphModel>
   </diagram>
   <diagram name="XY_Plane" id="fimEWFoOXSErLaBGI3KM">
-    <mxGraphModel dx="193" dy="127" grid="1" gridSize="1" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="575" pageHeight="428" math="0" shadow="0">
+    <mxGraphModel dx="335" dy="220" grid="1" gridSize="1" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="575" pageHeight="428" math="0" shadow="0">
       <root>
         <mxCell id="z5_9uU6Hokacni6SthJz-0" />
         <mxCell id="z5_9uU6Hokacni6SthJz-1" parent="z5_9uU6Hokacni6SthJz-0" />
@@ -5232,10 +5232,10 @@
         <mxCell id="cP5fDAlTmcFDKqydGKO6-42" parent="z5_9uU6Hokacni6SthJz-1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=none;fontColor=#ffffff;strokeColor=light-dark(#00f900, #ffacac);aspect=fixed;" value="" vertex="1">
           <mxGeometry height="16.5" width="16.5" x="401" y="350.5" as="geometry" />
         </mxCell>
-        <mxCell id="4u3BwvnBXuT17sm1-E9d-0" parent="z5_9uU6Hokacni6SthJz-1" style="text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;rounded=0;fontFamily=TeX Gyre Pagella;" value="&lt;font style=&quot;font-size: 11px;&quot;&gt;GT&lt;/font&gt;" vertex="1">
+        <mxCell id="4u3BwvnBXuT17sm1-E9d-0" parent="z5_9uU6Hokacni6SthJz-1" style="text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;rounded=0;fontFamily=TeX Gyre Pagella;" value="&lt;font style=&quot;font-size: 11px;&quot; face=&quot;TeX Gyre Pagella&quot;&gt;GT&lt;/font&gt;" vertex="1">
           <mxGeometry height="15" width="36" x="18" y="58.5" as="geometry" />
         </mxCell>
-        <mxCell id="4u3BwvnBXuT17sm1-E9d-1" parent="z5_9uU6Hokacni6SthJz-1" style="text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;rounded=0;fontFamily=TeX Gyre Pagella;" value="&lt;font style=&quot;font-size: 11px;&quot;&gt;Interpolation&lt;/font&gt;" vertex="1">
+        <mxCell id="4u3BwvnBXuT17sm1-E9d-1" parent="z5_9uU6Hokacni6SthJz-1" style="text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;rounded=0;fontFamily=TeX Gyre Pagella;" value="&lt;font style=&quot;font-size: 11px;&quot; face=&quot;TeX Gyre Pagella&quot;&gt;Interpolation&lt;/font&gt;" vertex="1">
           <mxGeometry height="15" width="58" x="7" y="162.5" as="geometry" />
         </mxCell>
         <mxCell id="4u3BwvnBXuT17sm1-E9d-2" parent="z5_9uU6Hokacni6SthJz-1" style="text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;rounded=0;fontFamily=TeX Gyre Pagella;" value="&lt;font style=&quot;font-size: 11px;&quot;&gt;DenseUNet&lt;/font&gt;" vertex="1">
