@@ -5565,12 +5565,12 @@
     </mxGraphModel>
   </diagram>
   <diagram name="Goal" id="f8BmkcoQ3U1lCGCx69sP">
-    <mxGraphModel dx="836" dy="801" grid="1" gridSize="1" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="575" pageHeight="630" math="0" shadow="0">
+    <mxGraphModel dx="1349" dy="1137" grid="1" gridSize="1" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="575" pageHeight="630" math="0" shadow="0">
       <root>
         <mxCell id="8LyghJYfwuPLNHd0irwN-0" />
         <mxCell id="8LyghJYfwuPLNHd0irwN-1" parent="8LyghJYfwuPLNHd0irwN-0" />
         <mxCell id="8LyghJYfwuPLNHd0irwN-46" parent="8LyghJYfwuPLNHd0irwN-1" style="shape=cube;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;darkOpacity=0.05;darkOpacity2=0.1;size=20;fillColor=#d5e8d4;strokeColor=#6C8EBF;strokeWidth=2;" value="" vertex="1">
-          <mxGeometry height="100" width="100" x="182" y="14" as="geometry" />
+          <mxGeometry height="100" width="100" x="237" y="14" as="geometry" />
         </mxCell>
         <mxCell id="8g0Aw54gXX7ITLSLq7q1-6" connectable="0" parent="8LyghJYfwuPLNHd0irwN-1" style="group" value="" vertex="1">
           <mxGeometry height="37" width="37" x="1" y="1" as="geometry" />
@@ -5638,11 +5638,8 @@
         <mxCell id="8LyghJYfwuPLNHd0irwN-44" parent="u17fhc9fx54PJxbinJCn-0" style="shape=cube;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;darkOpacity=0.05;darkOpacity2=0.1;size=20;fillColor=none;strokeWidth=2;strokeColor=#6C8EBF;" value="" vertex="1">
           <mxGeometry height="100" width="100" as="geometry" />
         </mxCell>
-        <mxCell id="KYyTYQucg3SnFGf5goYS-0" edge="1" parent="8LyghJYfwuPLNHd0irwN-1" style="shape=flexArrow;endArrow=classic;html=1;rounded=0;width=25;endSize=6;" value="&lt;font face=&quot;TeX Gyre Pagella&quot;&gt;Inpainting&lt;/font&gt;">
-          <mxGeometry height="50" relative="1" width="50" as="geometry">
-            <mxPoint x="68" y="177" as="sourcePoint" />
-            <mxPoint x="170" y="177" as="targetPoint" />
-          </mxGeometry>
+        <mxCell id="J_xYloFSbH74TWS-3FyC-3" edge="1" parent="8LyghJYfwuPLNHd0irwN-1" source="8LyghJYfwuPLNHd0irwN-44" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;sourcePerimeterSpacing=4;targetPerimeterSpacing=4;shape=flexArrow;strokeWidth=1;startSize=0;endSize=7;labelBackgroundColor=none;width=15;" target="8LyghJYfwuPLNHd0irwN-46" value="&lt;font face=&quot;TeX Gyre Pagella&quot;&gt;Inpainting&amp;nbsp;&lt;/font&gt;">
+          <mxGeometry relative="1" as="geometry" />
         </mxCell>
       </root>
     </mxGraphModel>
