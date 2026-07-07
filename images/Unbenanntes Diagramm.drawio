@@ -5645,7 +5645,7 @@
     </mxGraphModel>
   </diagram>
   <diagram name="Method powerpoint" id="i0sVl6jALQY0poBjRkWQ">
-    <mxGraphModel dx="629" dy="412" grid="1" gridSize="1" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="575" pageHeight="630" math="0" shadow="0">
+    <mxGraphModel dx="147" dy="96" grid="1" gridSize="1" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="575" pageHeight="630" math="0" shadow="0">
       <root>
         <mxCell id="yTZn7c6RYfvssp-jwO2S-0" />
         <mxCell id="yTZn7c6RYfvssp-jwO2S-1" parent="yTZn7c6RYfvssp-jwO2S-0" />
@@ -7215,6 +7215,24 @@
           <mxGeometry height="10" width="25.5" as="geometry" />
         </mxCell>
         <mxCell id="Rg-AW2Rr1DfqxtOhWEc_-8" parent="Rg-AW2Rr1DfqxtOhWEc_-9" style="shape=cube;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;darkOpacity=0.05;darkOpacity2=0.1;size=6;fillColor=none;strokeColor=#7E3F03;strokeWidth=2;fontFamily=TeX Gyre Pagella;" value="" vertex="1">
+          <mxGeometry height="25" width="25" as="geometry" />
+        </mxCell>
+        <mxCell id="BiYdlBt3grFO4lL24FIK-6" connectable="0" parent="1" style="group" value="" vertex="1">
+          <mxGeometry height="25" width="25" x="220" y="40" as="geometry" />
+        </mxCell>
+        <mxCell id="BiYdlBt3grFO4lL24FIK-1" parent="BiYdlBt3grFO4lL24FIK-6" style="shape=parallelogram;perimeter=parallelogramPerimeter;whiteSpace=wrap;html=1;fixedSize=1;flipH=1;legacyAnchorPoints=0;size=6;strokeWidth=1;fillColor=#d5e8d4;strokeColor=#82b366;fontFamily=TeX Gyre Pagella;" value="" vertex="1">
+          <mxGeometry height="6" width="25" y="15" as="geometry" />
+        </mxCell>
+        <mxCell id="BiYdlBt3grFO4lL24FIK-2" parent="BiYdlBt3grFO4lL24FIK-6" style="shape=parallelogram;perimeter=parallelogramPerimeter;whiteSpace=wrap;html=1;fixedSize=1;flipH=1;legacyAnchorPoints=0;size=6;strokeWidth=1;fillColor=#d5e8d4;strokeColor=#82b366;fontFamily=TeX Gyre Pagella;" value="" vertex="1">
+          <mxGeometry height="6" width="25" y="10" as="geometry" />
+        </mxCell>
+        <mxCell id="BiYdlBt3grFO4lL24FIK-3" parent="BiYdlBt3grFO4lL24FIK-6" style="shape=parallelogram;perimeter=parallelogramPerimeter;whiteSpace=wrap;html=1;fixedSize=1;flipH=1;legacyAnchorPoints=0;size=6;strokeWidth=1;fillColor=#d5e8d4;strokeColor=#82b366;fontFamily=TeX Gyre Pagella;" value="" vertex="1">
+          <mxGeometry height="6" width="25" y="5" as="geometry" />
+        </mxCell>
+        <mxCell id="BiYdlBt3grFO4lL24FIK-4" parent="BiYdlBt3grFO4lL24FIK-6" style="shape=parallelogram;perimeter=parallelogramPerimeter;whiteSpace=wrap;html=1;fixedSize=1;flipH=1;legacyAnchorPoints=0;size=6;strokeWidth=1;fillColor=#d5e8d4;strokeColor=#82b366;fontFamily=TeX Gyre Pagella;" value="" vertex="1">
+          <mxGeometry height="6" width="25" as="geometry" />
+        </mxCell>
+        <mxCell id="BiYdlBt3grFO4lL24FIK-5" parent="BiYdlBt3grFO4lL24FIK-6" style="shape=cube;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;darkOpacity=0.05;darkOpacity2=0.1;size=6;fillColor=none;strokeColor=#6c8ebf;strokeWidth=2;fontFamily=TeX Gyre Pagella;" value="" vertex="1">
           <mxGeometry height="25" width="25" as="geometry" />
         </mxCell>
       </root>
