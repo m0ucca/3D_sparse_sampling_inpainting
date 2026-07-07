@@ -1,6 +1,7 @@
 import pandas as pd
 import matplotlib.pyplot as plt
 from pathlib import Path
+from matplotlib.ticker import FormatStrFormatter
 
 # ==========================================================
 # LOAD DATA
@@ -47,9 +48,9 @@ plt.rcParams.update({
 # COLORS
 # ==========================================================
 colors = [
-    "#B0B0B0",   # Interpolation
-    "#4C72B0",   # DenseNet
-    "#55A868"    # DenseNet+Global
+    "#D3D3D3",  # Baseline
+    "#4E79A7",  # Local
+    "#2E8B57"   # Global
 ]
 
 # ==========================================================
@@ -62,14 +63,14 @@ metrics = [
 ]
 
 row_titles = [
-    r"3D PSNR (dB)",
-    r"3D SSIM (A.U.)",
-    r"3D HFEN (A.U.)"
+    r"3D PSNR (dB) $\uparrow$",
+    r"3D SSIM (A.U.) $\uparrow$",
+    r"3D HFEN (A.U.) $\downarrow$"
 ]
 
 col_titles = [
-    r"H channel",
-    r"E channel",
+    r"H",
+    r"E",
     r"Mean"
 ]
 
@@ -80,9 +81,44 @@ fig, axes = plt.subplots(
     3,
     3,
     figsize=(5.75, 6.5),
-    constrained_layout=True
+    constrained_layout=False
 )
+plt.subplots_adjust(
+    left=0.09,
+    right=1,
+    bottom=0.09,
+    top=0.97,
+    wspace=0.3,
+    hspace=0.5
+)
+# ==========================================================
+# Automatic y-limits per metric row
+# ==========================================================
 
+row_limits = []
+
+for metric_row in metrics:
+
+    values = []
+
+    for metric in metric_row:
+
+        values.extend(df_interp[metric].dropna())
+        values.extend(df_local[metric].dropna())
+        values.extend(df_global[metric].dropna())
+
+    ymin = min(values)
+    ymax = max(values)
+
+    # 5% padding
+    margin = 0.05 * (ymax - ymin)
+
+    row_limits.append(
+        (
+            ymin - margin,
+            ymax + margin
+        )
+    )
 # ==========================================================
 # CREATE SUBPLOTS
 # ==========================================================
@@ -104,16 +140,15 @@ for i in range(3):
             patch_artist=True,
             widths=0.6,
             showfliers=True,
-            medianprops=dict(color="red", linewidth=1.3),
+            medianprops=dict(color="black",linewidth=1.4),
             whiskerprops=dict(linewidth=1.0),
             capprops=dict(linewidth=1.0),
             boxprops=dict(linewidth=1.0),
-
             flierprops=dict(
-            marker='x',
-            markersize=4,
+            marker='+',
+            markersize=3,
+            markerfacecolor='black',
             markeredgecolor='black',
-            linestyle='none',
             alpha=0.3
             ),
         )
@@ -121,13 +156,14 @@ for i in range(3):
         # box colors
         for patch, color in zip(bp["boxes"], colors):
             patch.set_facecolor(color)
-
         ax.grid(
-            True,
-            linestyle="--",
-            alpha=0.3
+            axis="y",
+            linestyle=":",
+            linewidth=0.5,
+            alpha=0.4
         )
-
+        ax.spines["top"].set_visible(False)
+        ax.spines["right"].set_visible(False)
         ax.set_xticks([1, 2, 3])
 
         ax.set_xticklabels(
@@ -138,20 +174,21 @@ for i in range(3):
             ],
             rotation=35
         )
-
+        ax.set_ylim(row_limits[i])
+        if "SSIM" in row_titles[i]:
+            ax.yaxis.set_major_formatter(FormatStrFormatter('%.2f'))
         if i == 0:
             ax.set_title(col_titles[j])
 
         if j == 0:
             ax.set_ylabel(row_titles[i])
-
+fig.align_ylabels()
 # ==========================================================
 # SAVE
 # ==========================================================
 
 plt.savefig(
     image_dir / f"boxplots_overlap_{overlap}.pdf",
-    bbox_inches="tight"
 )
 
 from scipy.stats import wilcoxon, norm

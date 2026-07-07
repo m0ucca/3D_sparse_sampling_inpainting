@@ -1,0 +1,266 @@
+import os
+import h5py
+import numpy as np
+import torch
+import random
+import json
+from collections import defaultdict
+from torch.utils.data import Dataset, DataLoader, Sampler 
+import time
+
+
+# =========================================================
+# TRAINING SAMPLING LOGIC
+# =========================================================
+class IndependentHierarchicalSampler(Sampler):
+    def __init__(self, dataset, total_samples):
+        self.dataset = dataset
+        self.total_samples = total_samples
+        self.main_volumes = dataset.main_volumes
+
+    def __iter__(self):
+        yielded_count = 0
+        main_vols = self.main_volumes.copy()
+        
+        #start again if trough all main volumes loop
+        while yielded_count < self.total_samples:
+            
+            # radnom main volume order 
+            random.shuffle(main_vols) 
+
+            # go trough mixed main voluems 
+            for mv in main_vols:
+                
+                # safety if max step is reached 
+                if yielded_count >= self.total_samples:
+                    return 
+                
+                # random patch 
+                idx = random.choice(self.dataset.main_to_indices[mv])
+                
+                #wait until loader needs next patch 
+                yield idx
+                
+                yielded_count += 1
+
+    def __len__(self):
+        return self.total_samples
+
+# =========================================================
+# PATCH DATASET (DenseNet + Diffusion ready)
+# =========================================================
+class PatchDataset(Dataset):
+    """
+    H5 patch dataset with multiple modes:
+
+    MODE = "dense"
+        input  = interpolated patch
+        target = full patch
+    """
+
+    def __init__(
+        self,
+        meta,
+        full_dir,
+        interp_dir=None,
+        global_dir=None,
+        mode="dense", # dense or  or dense_global
+        val_subset_size=None
+    ):
+        self.meta = meta
+        self.base_meta = meta
+
+        self.full_dir = full_dir
+        self.interp_dir = interp_dir
+
+        self.mode = mode
+        #fixed validation subset
+        self.val_subset_size = val_subset_size
+
+        self.global_dir = global_dir
+
+        if val_subset_size is not None:
+            rng = random.Random(42)
+            self.val_indices = rng.sample(self.meta, val_subset_size)
+        else:
+            self.val_indices = None
+            self.main_to_indices = defaultdict(list)
+            
+            for idx, item in enumerate(self.meta):
+                main_vol  = item["volume_id"]
+                self.main_to_indices[main_vol].append(idx)
+                
+            self.main_volumes = list(self.main_to_indices.keys())
+
+
+    # -----------------------------------------------------
+    def __len__(self):
+        return len(self.meta)
+
+    # -----------------------------------------------------
+    def _load_h5_patch(self, path, z, y, x, dz, dy, dx):
+        with h5py.File(path, "r", swmr=True, libver="latest") as f:
+
+            data = f["image"][z:z+dz, y:y+dy, x:x+dx]
+
+
+        return data
+
+    # -----------------------------------------------------
+    def __getitem__(self, idx):
+
+        if self.val_indices is not None:
+            item = self.val_indices[idx]
+        else:
+            #item = self.meta[0] #train/debug testing !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
+            item = self.meta[idx] 
+        vol_id = item["volume_id"]
+        z,y,x = item["start_coord"]
+        dz, dy, dx = item["patch_size"]
+
+        full_path = os.path.join(self.full_dir, f"{vol_id}_normalized.h5")
+
+        # =================================================
+        # INPUT SELECTION
+        # =================================================
+        if self.mode == "dense":
+            input_path = os.path.join(self.interp_dir, f"{vol_id}_normalized_sparse5_interpolated.h5")
+            inp = self._load_h5_patch(
+                input_path,
+                z, y, x,
+                dz, dy, dx
+            )
+
+            gt = self._load_h5_patch(
+                full_path,
+                z, y, x,
+                dz, dy, dx
+            )
+            # CONVERT TO TENSOR
+            inp = torch.from_numpy(inp.astype(np.float32)).unsqueeze(0)
+            gt  = torch.from_numpy(gt.astype(np.float32)).unsqueeze(0)
+            return inp, gt
+        elif self.mode == "dense_global":
+            input_path = os.path.join(self.interp_dir, f"{vol_id}_normalized_sparse5_interpolated.h5")
+            inp = self._load_h5_patch(
+                input_path,
+                z, y, x,
+                dz, dy, dx
+            )
+
+            gt = self._load_h5_patch(
+                full_path,
+                z, y, x,
+                dz, dy, dx
+            )
+            global_path = os.path.join(self.global_dir,f"{vol_id}_normalized_downsampled.h5")
+            #t0 = time.time()
+            with h5py.File(global_path, "r", swmr=True, libver="latest") as f:
+
+                image = f["image"][:]
+                confidence = f["confidence"][:]   
+
+                gVol = np.stack(
+                    [image, confidence],
+                    axis=0
+                )
+                #print("gVol load:", time.time() - t0)
+            # CONVERT TO TENSOR
+            inp = torch.from_numpy(inp.astype(np.float32)).unsqueeze(0)
+            gt  = torch.from_numpy(gt.astype(np.float32)).unsqueeze(0)
+            gVol = torch.from_numpy(gVol.astype(np.float32))
+            return inp, gt, gVol
+        else:
+            raise ValueError(f"Unknown mode: {self.mode}")
+
+
+
+# =========================================================
+# DATA LOADER FACTORY
+# =========================================================
+def load_and_process_data(
+    data_root,
+    batch_size=32,
+    num_workers=4,
+    prefetch_factor=2,
+    mode="dense",
+    total_training_steps=150000
+):
+    """
+    Returns train/val dataloaders.
+    """
+    train_full = os.path.join(data_root, "train/full")
+    train_interp = os.path.join(data_root, "train/interpolated")
+    if mode == "dense_global":
+        train_global="/media/rishabh/3886cc6f-c5b1-41b9-8e44-b22a71ef2d75/mousebrain_downsampled/train/downsampled_256"
+    else:
+        train_global=None
+
+
+    train_meta_path = os.path.join(data_root, "train", "patch_coordinates_train_128.json")
+
+    with open(train_meta_path, "r") as f:
+        train_meta = json.load(f)
+
+    #train_meta = train_meta[:10] #debugging only!!!!!!!! #debug
+    val_full = os.path.join(data_root, "val/full")
+    val_interp = os.path.join(data_root, "val/interpolated")
+    if mode == "dense_global":
+        val_global = "/media/rishabh/3886cc6f-c5b1-41b9-8e44-b22a71ef2d75/mousebrain_downsampled/val/downsampled_256"
+    else:
+        val_global=None
+
+
+    val_meta_path = os.path.join(data_root, "val", "patch_coordinates_val_128.json")
+
+    with open(val_meta_path, "r") as f:
+        val_meta = json.load(f)
+    train_dataset = PatchDataset(
+        meta=train_meta,
+        full_dir=train_full,
+        interp_dir=train_interp,
+        global_dir=train_global,
+        mode=mode,
+        val_subset_size=None
+    )
+
+    val_dataset = PatchDataset(
+        meta=val_meta,
+        full_dir=val_full,
+        interp_dir=val_interp,
+        global_dir=val_global,
+        mode=mode,
+        val_subset_size=1000
+    )
+
+    print(f"[INFO] Mode: {mode}")
+    print(f"[INFO] Train patches: {len(train_dataset)}")
+    print(f"[INFO] Val patches:   {len(val_dataset)}")
+    total_samples = total_training_steps * batch_size
+    
+    train_sampler = IndependentHierarchicalSampler(
+        dataset=train_dataset,
+        total_samples=total_samples
+    )
+    train_loader = DataLoader(
+        train_dataset,
+        batch_size=batch_size,
+        sampler=train_sampler,
+        num_workers=num_workers,
+        pin_memory=True,
+        persistent_workers=True,
+        prefetch_factor=prefetch_factor,
+        drop_last=True
+    )
+
+    val_loader = DataLoader(
+        val_dataset,
+        batch_size=batch_size,
+        shuffle=False,
+        num_workers=num_workers,
+        pin_memory=True,
+        persistent_workers=True,
+        prefetch_factor=prefetch_factor
+    )
+
+    return train_loader, val_loader, train_dataset, val_dataset

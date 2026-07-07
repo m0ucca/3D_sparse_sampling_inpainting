@@ -142,7 +142,7 @@ def main():
     results = []
 
     for split in splits:
-        input_folder = os.path.join(args.data_folder, split, "sparse")
+        input_folder = os.path.join(args.data_folder, split, "full")
         output_folder = os.path.join(args.output, split, "downsampled")
         os.makedirs(output_folder, exist_ok=True)
 

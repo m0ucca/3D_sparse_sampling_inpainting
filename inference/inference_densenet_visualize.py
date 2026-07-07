@@ -175,8 +175,6 @@ def main():
     # =====================================================
     print("Loading model...")
 
-
-
     model_global = DenseNet_with_global(
     num_dense_blocks=model_config["num_dense_blocks"],
     num_layers_per_block=model_config["num_layers_per_block"],
@@ -202,7 +200,7 @@ def main():
     model_local.eval()
 
     # =====================================================
-    # LOAD DOWNSAMPLED GLOBAEL VOLUME 
+    # LOAD DOWNSAMPLED GLOBAL VOLUME 
     # =====================================================
     with h5py.File(global_path, "r", swmr=True, libver="latest") as f:
 
@@ -330,7 +328,7 @@ def main():
         #interpolation 
         viewer.add_image(
             interp[0],
-            name="Interp H",
+            name="Interpolation H",
             rendering="iso",
             colormap="blue",
             opacity=1,
@@ -340,17 +338,17 @@ def main():
 
         viewer.add_image(
             interp[1],
-            name="Interp E",
+            name="Interpolation E",
             rendering="iso",
             colormap="pink",
             opacity=1,
             iso_threshold=0.2,
             scale=voxel_size
         )
-        # PREDICTION
+        # PREDICTION LOCAL
         viewer.add_image(
             recon_local[0],
-            name="Pred Local H",
+            name="Pred DenseUnet H",
             rendering="iso",
             colormap="blue",
             opacity=1,
@@ -360,17 +358,17 @@ def main():
 
         viewer.add_image(
             recon_local[1],
-            name="Pred Local E",
+            name="Pred DenseUnet E",
             rendering="iso",
             colormap="pink",
             opacity=1,
             iso_threshold=0.2,
             scale=voxel_size
         )
-        # PREDICTION
+        # PREDICTION GLOBAL
         viewer.add_image(
             recon_global[0],
-            name="Pred Global H",
+            name="Pred DenseUnet+Global H",
             rendering="iso",
             colormap="blue",
             opacity=1,
@@ -380,7 +378,7 @@ def main():
 
         viewer.add_image(
             recon_global[1],
-            name="Pred Global E",
+            name="Pred DenseUnet+Global E",
             rendering="iso",
             colormap="pink",
             opacity=1,
@@ -399,7 +397,7 @@ def main():
         )
         viewer.add_image(
             interp,
-            name="Interp H",
+            name="Interpolation H",
             rendering="iso",
             colormap="blue",
             opacity=1,
@@ -408,7 +406,7 @@ def main():
         )
         viewer.add_image(
             recon_local[0],
-            name="Pred Local H",
+            name="Pred DenseUnet H",
             rendering="iso",
             colormap="blue",
             opacity=1,
@@ -417,7 +415,7 @@ def main():
         )
         viewer.add_image(
             recon_global[0],
-            name="Pred Global H",
+            name="Pred DenseUnet+Global H",
             rendering="iso",
             colormap="blue",
             opacity=1,
@@ -436,7 +434,7 @@ def main():
         )
         viewer.add_image(
             interp,
-            name="Interp E",
+            name="Interpolation E",
             rendering="iso",
             colormap="pink",
             opacity=1,
@@ -445,7 +443,7 @@ def main():
         )
         viewer.add_image(
             recon_local[0],
-            name="Pred Local E",
+            name="Pred DenseUnet E",
             rendering="iso",
             colormap="pink",
             opacity=1,
@@ -454,7 +452,7 @@ def main():
         )
         viewer.add_image(
             recon_global[0],
-            name="Pred Global E",
+            name="Pred DenseUnet+Global E",
             rendering="iso",
             colormap="pink",
             opacity=1,

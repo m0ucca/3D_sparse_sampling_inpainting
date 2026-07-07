@@ -406,7 +406,7 @@ def main():
                         default="/home/rishabh/Desktop/3D_sparse_sampling_inpainting/results")
 
     parser.add_argument("--coords_path",
-                        default="/media/rishabh/SSD_1/Data_Pathology_3D/subvolumes/test/patch_coordinates_test_128_overlap_25.json")
+                        default="/media/rishabh/SSD_1/Data_Pathology_3D/subvolumes/test/patch_coordinates_test_128_overlap_0.json")
 
    
 

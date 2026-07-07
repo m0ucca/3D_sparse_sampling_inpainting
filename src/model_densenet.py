@@ -225,7 +225,7 @@ class DenseNet(nn.Module):
         super().__init__()
 
         # Channel configuration
-        if channels == "H" or channels == "E":
+        if channels == "H" or channels == "E" or channels == "image":
             in_channels = 1
             out_channels = 1
 
@@ -384,7 +384,7 @@ class DenseNet(nn.Module):
 
         return torch.sigmoid(x)  # bound to [0,1]
 # ============================================================
-# Gloabel volume encoder
+# Global volume encoder
 # ============================================================
 class GVolEncoder(nn.Module):
     def __init__(self, input_channels=3, out_channels=256):
@@ -496,7 +496,7 @@ class DenseNet_with_global(nn.Module):
         super().__init__()
 
         # Channel configuration
-        if channels == "H" or channels == "E":
+        if channels == "H" or channels == "E" or channels == "image":
             in_channels = 1
             out_channels = 1
 

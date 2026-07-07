@@ -243,3 +243,95 @@ with h5py.File("alle_4_layers_zusammen.h5", "w") as f:
         f.create_dataset(layer.name, data=layer.data)
 
 print("Erfolgreich! Alle Layer wurden zusammen in 'alle_4_layers_zusammen.h5' gespeichert.")
+
+
+from PIL import Image
+
+name = "mein_bild"
+
+layer = viewer.layers.selection.active
+
+# Original-Colormap merken
+old_cmap = layer.colormap.name
+
+# Farbversion
+img = viewer.export_figure()
+Image.fromarray(img).save(f"{name}.png")
+
+# Graustufen-Version
+layer.colormap = "gray"
+
+img_gray = viewer.export_figure()
+Image.fromarray(img_gray).save(f"{name}_gray.png")
+
+# Ursprüngliche Colormap wiederherstellen
+layer.colormap = old_cmap
+
+print(f"Gespeichert: {name}.png")
+print(f"Gespeichert: {name}_gray.png")
+
+
+
+
+
+from PIL import Image
+import re
+
+# =====================================================
+# ANPASSEN
+volume_name = "c002_B_subvol_006"
+# =====================================================
+
+# Aktueller Slice
+z = viewer.dims.current_step[0]
+
+# Ursprüngliche Sichtbarkeit merken
+original_visibility = {layer: layer.visible for layer in viewer.layers}
+
+for layer in viewer.layers:
+
+    # Nur Image-Layer bearbeiten
+    if not hasattr(layer, "colormap"):
+        continue
+
+    # Layername für Dateinamen säubern
+    safe_layer_name = re.sub(r'[^a-zA-Z0-9_-]', '_', layer.name)
+
+    # Dateiname zusammensetzen
+    name = f"{volume_name}_z{z}_{safe_layer_name}"
+
+    # Alle Layer ausblenden
+    for l in viewer.layers:
+        l.visible = False
+
+    # Nur aktuelles Layer anzeigen
+    layer.visible = True
+
+    # Original-Colormap merken
+    old_cmap = layer.colormap
+
+    # -------------------------
+    # Farbversion
+    # -------------------------
+    img = viewer.export_figure()
+    Image.fromarray(img).save(f"{name}.png")
+
+    # -------------------------
+    # Grauversion
+    # -------------------------
+    layer.colormap = "gray"
+
+    img_gray = viewer.export_figure()
+    Image.fromarray(img_gray).save(f"{name}_gray.png")
+
+    # Ursprüngliche Colormap zurücksetzen
+    layer.colormap = old_cmap
+
+    print(f"Gespeichert: {name}.png")
+    print(f"Gespeichert: {name}_gray.png")
+
+# Ursprüngliche Sichtbarkeit wiederherstellen
+for layer, visible in original_visibility.items():
+    layer.visible = visible
+
+print("Fertig.")

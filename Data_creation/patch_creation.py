@@ -79,10 +79,10 @@ def process_volume(vol_file, patch_size, overlap):
     with h5py.File(vol_file, 'r') as f:
         # Assume the first dataset in the file
         dataset_name = list(f.keys())[0]
-        vol = f[dataset_name][()]
+        volume_shape = f[dataset_name].shape
 
     # Generate patch coordinates
-    coords = generate_patch_coordinates(vol.shape, patch_size, overlap)
+    coords = generate_patch_coordinates(volume_shape, patch_size, overlap)
 
     # Volume ID = filename without extension
     volume_id = os.path.splitext(os.path.basename(vol_file))[0]
