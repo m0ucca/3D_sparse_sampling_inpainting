@@ -7242,7 +7242,7 @@
     </mxGraphModel>
   </diagram>
   <diagram id="f2jOdlMXmNvuE8mO49qC" name="reconstruction location">
-    <mxGraphModel dx="335" dy="220" grid="0" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="575" pageHeight="428" math="0" shadow="0">
+    <mxGraphModel dx="279" dy="183" grid="0" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="575" pageHeight="428" math="0" shadow="0">
       <root>
         <mxCell id="0" />
         <mxCell id="1" parent="0" />
