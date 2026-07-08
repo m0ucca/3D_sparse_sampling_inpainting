@@ -7242,7 +7242,7 @@
     </mxGraphModel>
   </diagram>
   <diagram id="f2jOdlMXmNvuE8mO49qC" name="reconstruction location">
-    <mxGraphModel dx="279" dy="183" grid="0" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="575" pageHeight="428" math="0" shadow="0">
+    <mxGraphModel dx="575" dy="377" grid="0" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="575" pageHeight="428" math="0" shadow="0">
       <root>
         <mxCell id="0" />
         <mxCell id="1" parent="0" />
@@ -7297,7 +7297,7 @@
         <mxCell id="GBBpJHoPAmXGypae7PrH-14" parent="1" style="shape=parallelogram;perimeter=parallelogramPerimeter;whiteSpace=wrap;html=1;fixedSize=1;flipH=1;legacyAnchorPoints=0;fillColor=#d5e8d4;strokeColor=#82b366;" value="" vertex="1">
           <mxGeometry height="20" width="100" x="108" y="93" as="geometry" />
         </mxCell>
-        <mxCell id="GBBpJHoPAmXGypae7PrH-41" parent="1" style="shape=parallelogram;perimeter=parallelogramPerimeter;whiteSpace=wrap;html=1;fixedSize=1;flipH=1;legacyAnchorPoints=0;fillColor=#92D050;strokeColor=#d79b00;opacity=80;gradientColor=#FDBE00;gradientDirection=east;" value="" vertex="1">
+        <mxCell id="GBBpJHoPAmXGypae7PrH-41" parent="1" style="shape=parallelogram;perimeter=parallelogramPerimeter;whiteSpace=wrap;html=1;fixedSize=1;flipH=1;legacyAnchorPoints=0;fillColor=#92D050;strokeColor=#d79b00;opacity=70;gradientColor=#FDBE00;gradientDirection=east;" value="" vertex="1">
           <mxGeometry height="20" width="100" x="108" y="89" as="geometry" />
         </mxCell>
         <mxCell id="GBBpJHoPAmXGypae7PrH-15" parent="1" style="shape=parallelogram;perimeter=parallelogramPerimeter;whiteSpace=wrap;html=1;fixedSize=1;flipH=1;legacyAnchorPoints=0;fillColor=#d5e8d4;strokeColor=#82b366;" value="" vertex="1">
@@ -7375,10 +7375,10 @@
         <mxCell id="GBBpJHoPAmXGypae7PrH-39" parent="GBBpJHoPAmXGypae7PrH-29" style="shape=parallelogram;perimeter=parallelogramPerimeter;whiteSpace=wrap;html=1;fixedSize=1;flipH=1;legacyAnchorPoints=0;fillColor=#d5e8d4;strokeColor=#82b366;" value="" vertex="1">
           <mxGeometry height="20" width="100" as="geometry" />
         </mxCell>
-        <mxCell id="Ja-OeUnsL83jezl2ajzF-2" parent="GBBpJHoPAmXGypae7PrH-29" style="shape=parallelogram;perimeter=parallelogramPerimeter;whiteSpace=wrap;html=1;fixedSize=1;flipH=1;legacyAnchorPoints=0;fillColor=light-dark(#FFFF00,#FFFF00);strokeColor=#d6b656;size=-1.1999999999999318;opacity=80;gradientColor=#00B0F0;" value="" vertex="1">
+        <mxCell id="Ja-OeUnsL83jezl2ajzF-2" parent="GBBpJHoPAmXGypae7PrH-29" style="shape=parallelogram;perimeter=parallelogramPerimeter;whiteSpace=wrap;html=1;fixedSize=1;flipH=1;legacyAnchorPoints=0;fillColor=light-dark(#FFFF00,#FFFF00);strokeColor=#d6b656;size=-1.1999999999999318;opacity=70;gradientColor=#00B0F0;gradientDirection=west;" value="" vertex="1">
           <mxGeometry height="78" width="78" x="10" y="10" as="geometry" />
         </mxCell>
-        <mxCell id="Ja-OeUnsL83jezl2ajzF-1" parent="GBBpJHoPAmXGypae7PrH-29" style="shape=parallelogram;perimeter=parallelogramPerimeter;whiteSpace=wrap;html=1;fixedSize=1;flipH=0;legacyAnchorPoints=0;fillColor=#FDBE00;strokeColor=#d79b00;direction=north;size=19.023255813953483;rotation=0;opacity=80;gradientColor=light-dark(#92d050, #1f1f00);gradientDirection=south;" value="" vertex="1">
+        <mxCell id="Ja-OeUnsL83jezl2ajzF-1" parent="GBBpJHoPAmXGypae7PrH-29" style="shape=parallelogram;perimeter=parallelogramPerimeter;whiteSpace=wrap;html=1;fixedSize=1;flipH=0;legacyAnchorPoints=0;fillColor=#FDBE00;strokeColor=#d79b00;direction=north;size=19.023255813953483;rotation=0;opacity=70;gradientColor=light-dark(#92d050, #1f1f00);gradientDirection=south;" value="" vertex="1">
           <mxGeometry height="97" width="19" x="46" y="2" as="geometry" />
         </mxCell>
         <mxCell id="GBBpJHoPAmXGypae7PrH-40" parent="GBBpJHoPAmXGypae7PrH-29" style="shape=cube;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;darkOpacity=0.05;darkOpacity2=0.1;size=20;fillColor=none;strokeWidth=2;strokeColor=#6C8EBF;" value="" vertex="1">
