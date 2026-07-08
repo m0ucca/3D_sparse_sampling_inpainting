@@ -7242,13 +7242,10 @@
     </mxGraphModel>
   </diagram>
   <diagram id="f2jOdlMXmNvuE8mO49qC" name="reconstruction location">
-    <mxGraphModel dx="575" dy="377" grid="0" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="575" pageHeight="428" math="0" shadow="0">
+    <mxGraphModel dx="694" dy="454" grid="0" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="575" pageHeight="428" math="0" shadow="0">
       <root>
         <mxCell id="0" />
         <mxCell id="1" parent="0" />
-        <mxCell id="GBBpJHoPAmXGypae7PrH-19" parent="1" style="shape=cube;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;darkOpacity=0.05;darkOpacity2=0.1;size=20;fillColor=none;strokeWidth=2;strokeColor=#6C8EBF;" value="" vertex="1">
-          <mxGeometry height="100" width="100" x="108" y="53" as="geometry" />
-        </mxCell>
         <mxCell id="GBBpJHoPAmXGypae7PrH-1" connectable="0" parent="1" style="group" value="" vertex="1">
           <mxGeometry height="37" width="37" x="80" y="40" as="geometry" />
         </mxCell>
@@ -7383,6 +7380,9 @@
         </mxCell>
         <mxCell id="GBBpJHoPAmXGypae7PrH-40" parent="GBBpJHoPAmXGypae7PrH-29" style="shape=cube;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;darkOpacity=0.05;darkOpacity2=0.1;size=20;fillColor=none;strokeWidth=2;strokeColor=#6C8EBF;" value="" vertex="1">
           <mxGeometry height="100" width="100" as="geometry" />
+        </mxCell>
+        <mxCell id="GBBpJHoPAmXGypae7PrH-19" parent="1" style="shape=cube;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;darkOpacity=0.05;darkOpacity2=0.1;size=20;fillColor=none;strokeWidth=2;strokeColor=#6C8EBF;" value="" vertex="1">
+          <mxGeometry height="100" width="100" x="108" y="53" as="geometry" />
         </mxCell>
       </root>
     </mxGraphModel>
