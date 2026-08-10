@@ -11,10 +11,10 @@ def get_slice_indices(center, n):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--path", type=str, default="/media/rishabh/SSD_1/XU2024/train/full/M243_MoE_6mos_5xFAD_normalized.h5")
+    parser.add_argument("--path", type=str, default="/media/rishabh/SSD_1/XU2024/test/full/M271_MoE_P620_normalized.h5")
     parser.add_argument("--dataset", type=str, default="image")
     parser.add_argument("--n", type=int, default=5)
-    parser.add_argument("--scale", type=float, nargs=3, default=(5.0, 1.1152, 1.152))
+    parser.add_argument("--scale", type=float, nargs=3, default=(5, 1.1152, 1.1152))
 
     args = parser.parse_args()
 
@@ -73,3 +73,5 @@ if __name__ == "__main__":
     main()
 
 #python view_volume.py --path "/media/rishabh/SSD_1/XU2024/train/downsampled_256/M260_MoE_P60_normalized_downsampled.h5" --n 200 --scale 1 1 1
+#python view_volume.py --path "/media/rishabh/SSD_1/XU2024/test/downsampled_256/M271_MoE_P620_normalized_downsampled.h5" --n 20 --scale 1 1 1
+

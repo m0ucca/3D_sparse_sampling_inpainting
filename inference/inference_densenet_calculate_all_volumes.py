@@ -9,15 +9,13 @@ import sys
 import os
 
 sys.path.append(os.path.abspath(".."))
-from src.model_densenet import DenseNet, DenseNet_with_global
+from src.model_densenet import DenseNet, DenseNet_with_global, DenseNet_Cord, DenseNet_with_global_cord
 from tqdm import tqdm
 import pandas as pd
 from skimage.metrics import structural_similarity as ssim
 from scipy.ndimage import gaussian_laplace
 from concurrent.futures import ProcessPoolExecutor
 import multiprocessing
-import torch.nn.functional as F
-from torchmetrics.functional.image import structural_similarity_index_measure as ssim_pt
 from concurrent.futures import ThreadPoolExecutor
 
 
@@ -59,7 +57,33 @@ def gaussian_3d(dz, dy, dx):
         gy[None, :, None] *
         gx[None, None, :]
     ).astype(np.float32)
+# =========================================================
+# ADD COORDINATES
+# =========================================================
+def add_coordinate_channels(patch, start_coord, volume_shape):
+    """
+    patch: (C,D,H,W)
+    """
 
+    z0, y0, x0 = start_coord
+    Z, Y, X = volume_shape
+
+    dz, dy, dx = patch.shape[1:]
+
+    z_coord = torch.arange(z0, z0 + dz).float() / (Z - 1)
+    y_coord = torch.arange(y0, y0 + dy).float() / (Y - 1)
+    x_coord = torch.arange(x0, x0 + dx).float() / (X - 1)
+
+    zz, yy, xx = torch.meshgrid(
+        z_coord,
+        y_coord,
+        x_coord,
+        indexing="ij"
+    )
+
+    coord = torch.stack([zz, yy, xx], dim=0).numpy().astype(np.float32)
+
+    return np.concatenate([patch, coord], axis=0)
 # =========================================================
 # MODEL INFERENCE
 # =========================================================
@@ -147,6 +171,7 @@ def process_volume(volume_path, model_local,model_global, args,meta,device):
             gt = np.stack([f_gt["H"][:], f_gt["E"][:]], axis=0)
 
     gt = gt.astype(np.float32)
+    Z, Y, X = gt.shape[-3:]
 
     # =====================================================
     # LOAD INTERPOLATION
@@ -245,6 +270,12 @@ def process_volume(volume_path, model_local,model_global, args,meta,device):
         dz, dy, dx = item["patch_size"]
 
         patch = interp[:, z:z+dz, y:y+dy, x:x+dx]
+        if args.with_cord:
+            patch = add_coordinate_channels(
+                patch,
+                (z, y, x),
+                (Z, Y, X)
+            )
         pred_local = run_model(model_local, patch, None,device)
         pred_global = run_model(model_global, patch, g_vol,device)
 
@@ -293,9 +324,10 @@ def process_volume(volume_path, model_local,model_global, args,meta,device):
 
     psnr_h,ssim_h,hfen_h,psnr_e,ssim_e,hfen_e,psnr_mean,ssim_mean,hfen_mean=eval(recon_local)
     psnr_h_global,ssim_h_global,hfen_h_global,psnr_e_global,ssim_e_global,hfen_e_global,psnr_mean_global,ssim_mean_global,hfen_mean_global=eval(recon_global)
-    interp_psnr_h,interp_ssim_h,interp_hfen_h,interp_psnr_e,interp_ssim_e,interp_hfen_e,interp_psnr_mean,interp_ssim_mean,interp_hfen_mean=eval(interp)
+    if not args.with_cord:
+        interp_psnr_h,interp_ssim_h,interp_hfen_h,interp_psnr_e,interp_ssim_e,interp_hfen_e,interp_psnr_mean,interp_ssim_mean,interp_hfen_mean=eval(interp)
 
-    return {
+    result = {
         "volume_id": volume_id,
 
         "model_local_psnr_h": psnr_h,
@@ -321,19 +353,24 @@ def process_volume(volume_path, model_local,model_global, args,meta,device):
         "model_global_psnr_mean": psnr_mean_global,
         "model_global_ssim_mean": ssim_mean_global,
         "model_global_hfen_mean": hfen_mean_global,
-
-        "interp_psnr_h": interp_psnr_h,
-        "interp_ssim_h": interp_ssim_h,
-        "interp_hfen_h": interp_hfen_h,
-
-        "interp_psnr_e": interp_psnr_e,
-        "interp_ssim_e": interp_ssim_e,
-        "interp_hfen_e": interp_hfen_e,
-
-        "interp_psnr_mean": interp_psnr_mean,
-        "interp_ssim_mean": interp_ssim_mean,
-        "interp_hfen_mean": interp_hfen_mean,
     }
+
+    if not args.with_cord:
+        result.update({
+            "interp_psnr_h": interp_psnr_h,
+            "interp_ssim_h": interp_ssim_h,
+            "interp_hfen_h": interp_hfen_h,
+
+            "interp_psnr_e": interp_psnr_e,
+            "interp_ssim_e": interp_ssim_e,
+            "interp_hfen_e": interp_hfen_e,
+
+            "interp_psnr_mean": interp_psnr_mean,
+            "interp_ssim_mean": interp_ssim_mean,
+            "interp_hfen_mean": interp_hfen_mean,
+        })
+
+    return result
 # =========================================================
 # WORKERS
 # =========================================================
@@ -343,22 +380,40 @@ def worker(gpu_id,
            meta):
     device = torch.device(f"cuda:{gpu_id}")
     print(f"GPU {gpu_id}: processing {len(volume_list)} volumes")
-
-    model_global = DenseNet_with_global(
-    num_dense_blocks=model_config["num_dense_blocks"],
-    num_layers_per_block=model_config["num_layers_per_block"],
-    channels=model_config["channels"],
-    number_of_channels=model_config["number_of_channels"],
-    n_heads=model_config["n_heads"]
-    ).to(device)
-
-    model_local = DenseNet(
+    if args.with_cord:
+        print("Models with coordiantes")
+        model_global = DenseNet_with_global_cord(
         num_dense_blocks=model_config["num_dense_blocks"],
         num_layers_per_block=model_config["num_layers_per_block"],
         channels=model_config["channels"],
         number_of_channels=model_config["number_of_channels"],
         n_heads=model_config["n_heads"]
-        ).to(device)    
+        ).to(device)
+        model_local = DenseNet_Cord(
+            num_dense_blocks=model_config["num_dense_blocks"],
+            num_layers_per_block=model_config["num_layers_per_block"],
+            channels=model_config["channels"],
+            number_of_channels=model_config["number_of_channels"],
+            n_heads=model_config["n_heads"]
+            ).to(device)    
+    else:
+        print("Models without coordiantes")
+
+        model_global = DenseNet_with_global(
+        num_dense_blocks=model_config["num_dense_blocks"],
+        num_layers_per_block=model_config["num_layers_per_block"],
+        channels=model_config["channels"],
+        number_of_channels=model_config["number_of_channels"],
+        n_heads=model_config["n_heads"]
+        ).to(device)
+
+        model_local = DenseNet(
+            num_dense_blocks=model_config["num_dense_blocks"],
+            num_layers_per_block=model_config["num_layers_per_block"],
+            channels=model_config["channels"],
+            number_of_channels=model_config["number_of_channels"],
+            n_heads=model_config["n_heads"]
+            ).to(device)    
 
     ckpt_global = torch.load(args.model_path_global, map_location=device)
     model_global.load_state_dict(ckpt_global["ema_model"])
@@ -406,11 +461,14 @@ def main():
                         default="/home/rishabh/Desktop/3D_sparse_sampling_inpainting/results")
 
     parser.add_argument("--coords_path",
-                        default="/media/rishabh/SSD_1/Data_Pathology_3D/subvolumes/test/patch_coordinates_test_128_overlap_0.json")
-
-   
+                        default="/media/rishabh/SSD_1/Data_Pathology_3D/subvolumes/test/patch_coordinates_test_128_overlap_10.json")
+    parser.add_argument("--with_cord", action="store_true") # without this argument it is inference without coord information
 
     args = parser.parse_args()
+    if args.with_cord:
+        model_suffix = "_with_cord"
+    else:
+        model_suffix = ""
 
     volume_paths = sorted(
     Path(args.volume_dir).glob("*.h5"))
@@ -494,53 +552,62 @@ def main():
         inplace=True
     )
 
-    df_interp = df[
-        ["volume_id"] +
-        [c for c in df.columns if c.startswith("interp_")]
-    ].copy()
-
-    df_interp.rename(
-        columns={
-            c: c.replace("interp_", "")
-            for c in df_interp.columns
-            if c.startswith("interp_")
-        },
-        inplace=True
-    )
     df_model_local.to_parquet(
-        output_dir / f"results_model_local_{suffix}.parquet",
+        output_dir / f"results_model_local{model_suffix}_{suffix}.parquet",
         index=False
     )
 
     df_model_global.to_parquet(
-        output_dir / f"results_model_global_{suffix}.parquet",
+        output_dir / f"results_model_global{model_suffix}_{suffix}.parquet",
         index=False
     )
 
-    df_interp.to_parquet(
-        output_dir / f"results_interpolation_{suffix}.parquet",
-        index=False
-    )
     df_model_local.to_csv(
-        output_dir / f"results_model_local_{suffix}.csv",
+        output_dir / f"results_model_local{model_suffix}_{suffix}.csv",
         index=False
     )
 
     df_model_global.to_csv(
-        output_dir / f"results_model_global_{suffix}.csv",
+        output_dir / f"results_model_global{model_suffix}_{suffix}.csv",
         index=False
     )
 
-    df_interp.to_csv(
-        output_dir / f"results_interpolation_{suffix}.csv",
-        index=False
-    )
+    if not args.with_cord:
+
+        df_interp = df[
+            ["volume_id"] +
+            [c for c in df.columns if c.startswith("interp_")]
+        ].copy()
+
+        df_interp.rename(
+            columns={
+                c: c.replace("interp_", "")
+                for c in df_interp.columns
+                if c.startswith("interp_")
+            },
+            inplace=True
+        )
+
+        df_interp.to_parquet(
+            output_dir / f"results_interpolation_{suffix}.parquet",
+            index=False
+        )
+
+        df_interp.to_csv(
+            output_dir / f"results_interpolation_{suffix}.csv",
+            index=False
+        )
     summary = {}
 
-    for prefix, d in [
-            ("model_local", df_model_local),
-            ("model_global", df_model_global),
-            ("interp", df_interp)]:
+    summary_datasets = [
+        ("model_local", df_model_local),
+        ("model_global", df_model_global),
+    ]
+
+    if not args.with_cord:
+        summary_datasets.append(("interp", df_interp))
+
+    for prefix, d in summary_datasets:
 
         for metric in [
                 "psnr_h", "psnr_e", "psnr_mean",
@@ -569,8 +636,13 @@ def main():
         print(f"HFEN : {summary[f'{prefix}_hfen_mean_mean']:.4f} ± {summary[f'{prefix}_hfen_mean_std']:.4f}")
     print_summary("LOCAL MODEL", "model_local")
     print_summary("GLOBAL MODEL", "model_global")
-    print_summary("INTERPOLATION", "interp")
-    with open(output_dir / f"summary_{suffix}.json", "w") as f:
+
+    if not args.with_cord:
+        print_summary("INTERPOLATION", "interp")
+    with open(
+        output_dir / f"summary{model_suffix}_{suffix}.json",
+        "w"
+    ) as f:
         json.dump(summary, f, indent=4)
  
 
@@ -579,3 +651,4 @@ if __name__ == "__main__":
     main()
 
 #python inference_densenet_calculate_all_volumes.py 
+#python inference_densenet_calculate_all_volumes.py --with_cord --model_path_local "/home/rishabh/Desktop/3D_sparse_sampling_inpainting/densenet_cord_exps_new/best_model.pth" --model_path_global "/home/rishabh/Desktop/3D_sparse_sampling_inpainting/densenet_with_global_cord_exps_new/best_model.pth"

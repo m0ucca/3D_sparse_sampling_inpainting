@@ -27,13 +27,13 @@ config = {
     "num_dense_blocks":5,
     "num_layers_per_block":5,
     "number_of_channels":10, #number of channels in DenseNet
-    "save_dir": "./densenet_exps_new",
+    "save_dir": "./densenet_exps_new_val_500",
     "learning_rate": 2e-4,
     "accum_steps" : 2,
     "channels": "HE", #or "H" or "HE" # what channels to use of LSFM images 
     "n_heads": 4, 
-    "max_steps": 150000, # max micro steps, loss update only every accum steps 
-    "val_interval": 250, # countet in global steps 
+    "max_steps": 300000, # max micro steps, loss update only every accum steps 
+    "val_interval": 500, # countet in global steps 
     "save_interval": 1000, # countet in global steps 
     "num_val_batches": 1000,
     "alpha": 0.95 #balance between losses
@@ -103,7 +103,8 @@ def train():
         batch_size=config["batch_size"],
         mode="dense",
         channels=config["channels"],
-        total_training_steps=config["max_steps"]
+        total_training_steps=config["max_steps"],
+        resume_step=0
     )
 
     early_stopping = EarlyStopping(patience=10, min_delta=1e-5)
@@ -121,9 +122,10 @@ def train():
 
     
     optimizer = optim.AdamW(model.parameters(), lr=config["learning_rate"])
+    old_max_steps = 150000
     train_scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
         optimizer=optimizer,
-        T_max= config["max_steps"] // config["accum_steps"],
+        T_max= old_max_steps // config["accum_steps"],
         eta_min=1e-7
     )
     
@@ -177,7 +179,8 @@ def train():
                 scaler.update()
                 optimizer.zero_grad()
                 ema.update(model.module)
-                train_scheduler.step()
+                if global_step < old_max_steps // config["accum_steps"]:
+                    train_scheduler.step()
             else:
                 print("Skipped optimizer step due to NaN/Inf grads")
                 optimizer.zero_grad()

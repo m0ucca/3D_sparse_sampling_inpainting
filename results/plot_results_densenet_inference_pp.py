@@ -9,8 +9,13 @@ from matplotlib.patches import Patch
 # ==========================================================
 overlap = 10
 
-df_interp = pd.read_parquet(f"results_interpolation_overlap_{overlap}.parquet")
-df_local = pd.read_parquet(f"results_model_local_overlap_{overlap}.parquet")
+df_interp_linear = pd.read_parquet(
+    f"results_interpolation_overlap_{overlap}.parquet"
+)
+df_interp = pd.read_parquet(
+    f"results_bspline_3d.parquet"
+)
+df_local = pd.read_parquet(f"results_model_local_val_500_overlap_{overlap}.parquet")
 df_global = pd.read_parquet(f"results_model_global_overlap_{overlap}.parquet")
 
 # ==========================================================

@@ -1,7 +1,32 @@
+# Python
+__pycache__/
+*.py[cod]
+
+# W&B
+wandb/
+
+# Experiment outputs
 densenet_exps_new/
 diff_exps_new/
-wandb/
-densenet_exps_new/
-diff_exps_new/
-wandb/
+densenet_exps_new_val_500/
 densenet_with_global_exps_new/
+densenet_cord_exps_new/
+densenet_with_global_cord_exps_new/
+densenet_mousebrain_exps_new/
+densenet_with_global_mousebrain_exps_new/
+INR_models/
+
+# Large data / model files
+*.h5
+*.hdf5
+*.npy
+*.npz
+*.pt
+*.pth
+*.ckpt
+*.onnx
+
+# Temporary files
+.~lock.*
+*.tmp
+*.temp

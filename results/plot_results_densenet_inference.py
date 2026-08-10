@@ -2,22 +2,34 @@ import pandas as pd
 import matplotlib.pyplot as plt
 from pathlib import Path
 from matplotlib.ticker import FormatStrFormatter
+from matplotlib.patches import Patch
 
 # ==========================================================
 # LOAD DATA
 # ==========================================================
 overlap=10
-df_interp = pd.read_parquet(
+df_interp_linear = pd.read_parquet(
     f"results_interpolation_overlap_{overlap}.parquet"
+)
+df_interp = pd.read_parquet(
+    f"results_bspline_3d.parquet"
 )
 
 df_local = pd.read_parquet(
-    f"results_model_local_overlap_{overlap}.parquet"
+    f"results_model_local_val_500_overlap_{overlap}.parquet"
 )
 
 df_global = pd.read_parquet(
     f"results_model_global_overlap_{overlap}.parquet"
 )
+
+metric_list = [
+    "psnr_h", "psnr_e", "psnr_mean",
+    "ssim_h", "ssim_e", "ssim_mean",
+    "hfen_h", "hfen_e", "hfen_mean"
+]
+
+
 # ==========================================================
 # OUTPUT DIRECTORIES
 # ==========================================================
@@ -52,6 +64,11 @@ colors = [
     "#4E79A7",  # Local
     "#2E8B57"   # Global
 ]
+legend_handles = [
+    Patch(facecolor=colors[0], edgecolor="black", label="Interpolation"),
+    Patch(facecolor=colors[1], edgecolor="black", label="DenseUNet"),
+    Patch(facecolor=colors[2], edgecolor="black", label="DenseUNet+Global"),
+]
 
 # ==========================================================
 # METRIC CONFIGURATION
@@ -78,17 +95,17 @@ col_titles = [
 # FIGURE
 # ==========================================================
 fig, axes = plt.subplots(
+    1,
     3,
-    3,
-    figsize=(5.75, 6.5),
+    figsize=(5.75, 3.3),
     constrained_layout=False
 )
 plt.subplots_adjust(
-    left=0.09,
+    left=0.07,
     right=1,
-    bottom=0.09,
-    top=0.97,
-    wspace=0.3,
+    bottom=0.12,
+    top=1,
+    wspace=0.36,
     hspace=0.5
 )
 # ==========================================================
@@ -123,66 +140,116 @@ for metric_row in metrics:
 # CREATE SUBPLOTS
 # ==========================================================
 for i in range(3):
-    for j in range(3):
 
-        ax = axes[i, j]
+    ax = axes[i]
 
-        metric_name = metrics[i][j]
+    data = []
 
-        data = [
+    for metric_name in metrics[i]:
+        data.extend([
             df_interp[metric_name],
             df_local[metric_name],
-            df_global[metric_name]
-        ]
+            df_global[metric_name],
+        ])
+    # alternating background
+    ax.axvspan(0.5, 3.5, color="#F5F5F5", zorder=0)
+    ax.axvspan(3.5, 6.5, color="white", zorder=0)
+    ax.axvspan(6.5, 9.5, color="#F5F5F5", zorder=0)
 
-        bp = ax.boxplot(
-            data,
-            patch_artist=True,
-            widths=0.6,
-            showfliers=True,
-            medianprops=dict(color="black",linewidth=1.4),
-            whiskerprops=dict(linewidth=1.0),
-            capprops=dict(linewidth=1.0),
-            boxprops=dict(linewidth=1.0),
-            flierprops=dict(
-            marker='+',
-            markersize=3,
-            markerfacecolor='black',
-            markeredgecolor='black',
-            alpha=0.3
-            ),
-        )
+    ax.set_axisbelow(True)
+    bp = ax.boxplot(
+        data,
+        positions=[1,2,3,4,5,6,7,8,9],
+        patch_artist=True,
+        widths=0.6,
+        showfliers=True,
+        medianprops=dict(color="black",linewidth=1.4),
+        whiskerprops=dict(linewidth=1.0),
+        capprops=dict(linewidth=1.0),
+        boxprops=dict(linewidth=1.0),
+        flierprops=dict(
+        marker='+',
+        markersize=3,
+        markerfacecolor='black',
+        markeredgecolor='black',
+        alpha=0.3
+        ),
+    )
 
-        # box colors
-        for patch, color in zip(bp["boxes"], colors):
-            patch.set_facecolor(color)
-        ax.grid(
-            axis="y",
-            linestyle=":",
-            linewidth=0.5,
-            alpha=0.4
-        )
-        ax.spines["top"].set_visible(False)
-        ax.spines["right"].set_visible(False)
-        ax.set_xticks([1, 2, 3])
+    # box colors
+    for k, patch in enumerate(bp["boxes"]):
+        patch.set_facecolor(colors[k % 3])
+    ax.grid(
+        axis="y",
+        linestyle=":",
+        linewidth=0.5,
+        alpha=0.4
+    )
+    ax.spines["top"].set_visible(False)
+    ax.spines["right"].set_visible(False)
+    ax.set_xticks([2,5,8])
+    ax.set_xticklabels(["H", "E", "Mean"])
+    ax.set_ylim(row_limits[i])
+    if "SSIM" in row_titles[i]:
+        ax.yaxis.set_major_formatter(FormatStrFormatter('%.2f'))
 
-        ax.set_xticklabels(
-            [
-                "Interpolation",
-                "DenseUNet",
-                "DenseUNet+\nGlobal"
-            ],
-            rotation=35
-        )
-        ax.set_ylim(row_limits[i])
-        if "SSIM" in row_titles[i]:
-            ax.yaxis.set_major_formatter(FormatStrFormatter('%.2f'))
-        if i == 0:
-            ax.set_title(col_titles[j])
 
-        if j == 0:
-            ax.set_ylabel(row_titles[i])
+    ax.set_ylabel(row_titles[i],labelpad=2)
+fig.legend(
+    handles=legend_handles,
+    loc="upper center",
+    ncol=3,
+    frameon=False,
+    bbox_to_anchor=(0.5, 0.075),
+)
 fig.align_ylabels()
+# ==========================================================
+# PRINT MEDIANS AND MEDIAN IMPROVEMENTS
+# ==========================================================
+
+methods = {
+    "Interpolation": df_interp,
+    "DenseUNet": df_local,
+    "DenseUNet+Global": df_global
+}
+
+print("\n================ MEDIAN VALUES ================\n")
+
+median_table = {}
+
+for metric_group in metrics:
+    for metric in metric_group:
+
+        print(f"\nMetric: {metric}")
+
+        medians = {}
+
+        for name, df in methods.items():
+            median = df[metric].median()
+            medians[name] = median
+            print(f"{name:20s}: {median:.5f}")
+
+        median_table[metric] = medians
+
+
+        # Improvements relative to interpolation
+        baseline = medians["Interpolation"]
+
+        print("\nMedian improvement vs Interpolation:")
+
+        for name in ["DenseUNet", "DenseUNet+Global"]:
+
+            improvement = medians[name] - baseline
+
+            # For HFEN lower is better -> invert sign
+            if "hfen" in metric:
+                improvement = baseline - medians[name]
+
+            print(
+                f"{name:20s}: {improvement:+.5f}"
+            )
+
+        print("--------------------------------------------")
 # ==========================================================
 # SAVE
 # ==========================================================
@@ -191,94 +258,3 @@ plt.savefig(
     image_dir / f"boxplots_overlap_{overlap}.pdf",
 )
 
-from scipy.stats import wilcoxon, norm
-import pingouin as pg
-import numpy as np
-
-# ==========================================================
-# Metrics
-# ==========================================================
-metrics = [
-    ["psnr_h", "psnr_e", "psnr_mean"],
-    ["ssim_h", "ssim_e", "ssim_mean"],
-    ["hfen_h", "hfen_e", "hfen_mean"]
-]
-# ==========================================================
-# Run tests
-# ==========================================================
-# Number of paired samples
-N = len(df_global)
-results = []
-print(
-    f"{'Metric':<12}"
-    f"{'Mean Δ':>12}"
-    f"{'Std Δ':>12}"
-    f"{'Median Δ':>12}"
-    f"{'W':>12}"
-    f"{'p-value':>15}"
-    f"{'r':>10}"
-    f"{'RBC':>10}"
-)
-
-print("-"*105)
-
-for i in range(3):
-    for j in range(3):
-
-        metric_name = metrics[i][j]
-
-        x_global = df_global[metric_name]
-        x_local = df_local[metric_name]
-
-        # Differences
-        diff = x_global - x_local
-
-        # Wilcoxon signed-rank test (two-sided)
-        stat, p = wilcoxon(
-            x_global,
-            x_local,
-            alternative="two-sided"
-        )
-
-        # Effect size r = |Z| / sqrt(N)
-        z = abs(norm.ppf(p / 2))
-        r = z / np.sqrt(N)
-
-        # Rank-biserial correlation
-        res = pg.wilcoxon(
-            x_global,
-            x_local,
-            alternative="two-sided"
-        )
-
-        rbc = res["RBC"].iloc[0]
-        results.append(
-            {
-                "Metric": metric_name,
-                "Mean Δ": diff.mean(),
-                "Std Δ": diff.std(),
-                "Median Δ": diff.median(),
-                "W": stat,
-                "p-value": p,
-                "r": r,
-                "RBC": rbc
-            }
-        )
-
-
-        print(
-            f"{metric_name:<12}"
-            f"{diff.mean():12.5f}"
-            f"{diff.std():12.5f}"
-            f"{diff.median():12.5f}"
-            f"{stat:12.1f}"
-            f"{p:15.3e}"
-            f"{r:10.3f}"
-            f"{rbc:10.3f}"
-        )
-results_df = pd.DataFrame(results)
-results_df.to_csv(
-    results_dir / f"wilcoxon_results_overlap_{overlap}.csv",
-    index=False
-)
-plt.show(block=True)

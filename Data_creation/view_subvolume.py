@@ -22,9 +22,11 @@ if not os.path.exists(args.subvolume):
 # ====================
 # Load HDF5
 # ====================
+z_start = 0
+z_end = 700
 with h5py.File(args.subvolume, "r") as f:
-    H = f["H"][:]   # load full channel
-    E = f["E"][:]   # load full channel
+    H = f["H"][z_start:z_end]
+    E = f["E"][z_start:z_end]   # load full channel
 
     print("Loaded:", args.subvolume)
     print("Shape H:", H.shape)

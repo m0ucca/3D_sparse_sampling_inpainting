@@ -1,0 +1,20 @@
+[
+    {
+        "volume": "M271_MoE_P620_normalized_sparse5_cubicBspline_interpolated",
+        "PSNR": 30.179779344431978,
+        "SSIM": 0.9377741132695099,
+        "HFEN": 0.6968284455455828
+    },
+    {
+        "volume": "M271_MoE_P620_reconstruction_global",
+        "PSNR": 32.544306640152186,
+        "SSIM": 0.9545667241963951,
+        "HFEN": 0.5256746118510789
+    },
+    {
+        "volume": "M271_MoE_P620_reconstruction_local",
+        "PSNR": 32.55693987113837,
+        "SSIM": 0.9544935377155078,
+        "HFEN": 0.5248437995741029
+    }
+]

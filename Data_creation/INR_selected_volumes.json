@@ -1,0 +1,114 @@
+{
+    "seed": 42,
+    "num_main_volumes": 18,
+    "selection": [
+        {
+            "main_volume": "c001_D",
+            "selected_file": "c001_D_subvol_004.h5",
+            "path": "/media/rishabh/SSD_1/Data_Pathology_3D/subvolumes/test/full/c001_D_subvol_004.h5",
+            "available_subvolumes": 20
+        },
+        {
+            "main_volume": "c002_B",
+            "selected_file": "c002_B_subvol_002.h5",
+            "path": "/media/rishabh/SSD_1/Data_Pathology_3D/subvolumes/test/full/c002_B_subvol_002.h5",
+            "available_subvolumes": 17
+        },
+        {
+            "main_volume": "c004_A",
+            "selected_file": "c004_A_subvol_012.h5",
+            "path": "/media/rishabh/SSD_1/Data_Pathology_3D/subvolumes/test/full/c004_A_subvol_012.h5",
+            "available_subvolumes": 15
+        },
+        {
+            "main_volume": "c004_D",
+            "selected_file": "c004_D_subvol_009.h5",
+            "path": "/media/rishabh/SSD_1/Data_Pathology_3D/subvolumes/test/full/c004_D_subvol_009.h5",
+            "available_subvolumes": 19
+        },
+        {
+            "main_volume": "c004_E",
+            "selected_file": "c004_E_subvol_004.h5",
+            "path": "/media/rishabh/SSD_1/Data_Pathology_3D/subvolumes/test/full/c004_E_subvol_004.h5",
+            "available_subvolumes": 15
+        },
+        {
+            "main_volume": "c005_F",
+            "selected_file": "c005_F_subvol_008.h5",
+            "path": "/media/rishabh/SSD_1/Data_Pathology_3D/subvolumes/test/full/c005_F_subvol_008.h5",
+            "available_subvolumes": 16
+        },
+        {
+            "main_volume": "c012_C",
+            "selected_file": "c012_C_subvol_005.h5",
+            "path": "/media/rishabh/SSD_1/Data_Pathology_3D/subvolumes/test/full/c012_C_subvol_005.h5",
+            "available_subvolumes": 17
+        },
+        {
+            "main_volume": "c014_C",
+            "selected_file": "c014_C_subvol_004.h5",
+            "path": "/media/rishabh/SSD_1/Data_Pathology_3D/subvolumes/test/full/c014_C_subvol_004.h5",
+            "available_subvolumes": 16
+        },
+        {
+            "main_volume": "c015_E",
+            "selected_file": "c015_E_subvol_011.h5",
+            "path": "/media/rishabh/SSD_1/Data_Pathology_3D/subvolumes/test/full/c015_E_subvol_011.h5",
+            "available_subvolumes": 11
+        },
+        {
+            "main_volume": "c026_B",
+            "selected_file": "c026_B_subvol_012.h5",
+            "path": "/media/rishabh/SSD_1/Data_Pathology_3D/subvolumes/test/full/c026_B_subvol_012.h5",
+            "available_subvolumes": 15
+        },
+        {
+            "main_volume": "c034_B",
+            "selected_file": "c034_B_subvol_003.h5",
+            "path": "/media/rishabh/SSD_1/Data_Pathology_3D/subvolumes/test/full/c034_B_subvol_003.h5",
+            "available_subvolumes": 16
+        },
+        {
+            "main_volume": "c035_F",
+            "selected_file": "c035_F_subvol_014.h5",
+            "path": "/media/rishabh/SSD_1/Data_Pathology_3D/subvolumes/test/full/c035_F_subvol_014.h5",
+            "available_subvolumes": 17
+        },
+        {
+            "main_volume": "c038_D",
+            "selected_file": "c038_D_subvol_002.h5",
+            "path": "/media/rishabh/SSD_1/Data_Pathology_3D/subvolumes/test/full/c038_D_subvol_002.h5",
+            "available_subvolumes": 16
+        },
+        {
+            "main_volume": "c039_E",
+            "selected_file": "c039_E_subvol_001.h5",
+            "path": "/media/rishabh/SSD_1/Data_Pathology_3D/subvolumes/test/full/c039_E_subvol_001.h5",
+            "available_subvolumes": 13
+        },
+        {
+            "main_volume": "c043_A",
+            "selected_file": "c043_A_subvol_003.h5",
+            "path": "/media/rishabh/SSD_1/Data_Pathology_3D/subvolumes/test/full/c043_A_subvol_003.h5",
+            "available_subvolumes": 18
+        },
+        {
+            "main_volume": "c048_D",
+            "selected_file": "c048_D_subvol_007.h5",
+            "path": "/media/rishabh/SSD_1/Data_Pathology_3D/subvolumes/test/full/c048_D_subvol_007.h5",
+            "available_subvolumes": 24
+        },
+        {
+            "main_volume": "c050_A",
+            "selected_file": "c050_A_subvol_008.h5",
+            "path": "/media/rishabh/SSD_1/Data_Pathology_3D/subvolumes/test/full/c050_A_subvol_008.h5",
+            "available_subvolumes": 23
+        },
+        {
+            "main_volume": "c050_B",
+            "selected_file": "c050_B_subvol_017.h5",
+            "path": "/media/rishabh/SSD_1/Data_Pathology_3D/subvolumes/test/full/c050_B_subvol_017.h5",
+            "available_subvolumes": 21
+        }
+    ]
+}

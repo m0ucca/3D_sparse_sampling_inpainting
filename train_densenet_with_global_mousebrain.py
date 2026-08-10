@@ -141,7 +141,7 @@ def train():
 
         # ===== FINAL LAYER =====
         if k == "final_conv.weight" or k == "final_conv.bias":
-            continue  # bewusst NICHT laden
+            continue  # dont load final layer 
 
         # ===== NORMAL CASE =====
         if model_dict[k].shape == v.shape:

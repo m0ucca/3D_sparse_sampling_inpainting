@@ -77,7 +77,7 @@ def process_volume(h5_file, output_folder):
 
     output_file = os.path.join(
         output_folder,
-        f"{volume_name}_interpolated.h5"
+        f"{volume_name}__sparse5_interpolated.h5"
     )
 
     if os.path.exists(output_file):
@@ -153,4 +153,4 @@ def main():
 if __name__ == "__main__":
     main()
 
-#python interpolation_subvolumes.py --data_folder "/media/rishabh/SSD_1/XU2024"
+#python interpolation_mousebrain_linear.py --data_folder "/media/rishabh/SSD_1/XU2024"

@@ -64,7 +64,7 @@ class PatchDataset(Dataset):
         full_dir,
         interp_dir=None,
         global_dir=None,
-        mode="dense", # dense or  or dense_global
+        mode="dense", # dense or dense_global ort dense_cord or dense_global_cord
         val_subset_size=None
     ):
         self.meta = meta
@@ -78,6 +78,25 @@ class PatchDataset(Dataset):
         self.val_subset_size = val_subset_size
 
         self.global_dir = global_dir
+        #catch volume size 
+        if self.mode in ["dense_cord","dense_global_cord"]: 
+
+            self.volume_shapes = {}
+
+            for item in self.meta:
+
+                vol_id = item["volume_id"]
+
+                if vol_id not in self.volume_shapes:
+
+                    path = os.path.join(
+                        self.full_dir,
+                        f"{vol_id}_normalized.h5"
+                    )
+
+                    with h5py.File(path, "r") as f:
+
+                            self.volume_shapes[vol_id] = f["image"].shape
 
         if val_subset_size is not None:
             rng = random.Random(42)
@@ -170,6 +189,137 @@ class PatchDataset(Dataset):
             gt  = torch.from_numpy(gt.astype(np.float32)).unsqueeze(0)
             gVol = torch.from_numpy(gVol.astype(np.float32))
             return inp, gt, gVol
+        elif self.mode == "dense_cord":
+            input_path = os.path.join(self.interp_dir, f"{vol_id}_normalized_sparse5_interpolated.h5")
+            inp = self._load_h5_patch(
+                input_path,
+                z, y, x,
+                dz, dy, dx
+            )
+
+            gt = self._load_h5_patch(
+                full_path,
+                z, y, x,
+                dz, dy, dx
+            )
+            # NORMALIZED COORDINATES
+
+            Z,Y,X = self.volume_shapes[vol_id]
+
+            z0,y0,x0 = item["start_coord"]
+
+            dz,dy,dx = item["patch_size"]
+
+
+            z_coord = torch.arange(
+                z0,
+                z0+dz
+            ).float() / (Z-1)
+
+            y_coord = torch.arange(
+                y0,
+                y0+dy
+            ).float() / (Y-1)
+
+            x_coord = torch.arange(
+                x0,
+                x0+dx
+            ).float() / (X-1)
+
+
+            zz,yy,xx = torch.meshgrid(
+                z_coord,
+                y_coord,
+                x_coord,
+                indexing="ij"
+            )
+
+
+            coord = torch.stack(
+                [
+                    zz,
+                    yy,
+                    xx
+                ],
+                dim=0
+            )
+            # CONVERT TO TENSOR
+            inp = torch.from_numpy(inp.astype(np.float32)).unsqueeze(0)
+            inp = torch.cat([inp,coord],dim=0)
+            gt  = torch.from_numpy(gt.astype(np.float32)).unsqueeze(0)
+            return inp, gt
+        elif self.mode == "dense_global_cord":
+            input_path = os.path.join(self.interp_dir, f"{vol_id}_normalized_sparse5_interpolated.h5")
+            inp = self._load_h5_patch(
+                input_path,
+                z, y, x,
+                dz, dy, dx
+            )
+
+            gt = self._load_h5_patch(
+                full_path,
+                z, y, x,
+                dz, dy, dx
+            )
+            global_path = os.path.join(self.global_dir,f"{vol_id}_normalized_downsampled.h5")
+            #t0 = time.time()
+            with h5py.File(global_path, "r", swmr=True, libver="latest") as f:
+
+                image = f["image"][:]
+                confidence = f["confidence"][:]   
+
+                gVol = np.stack(
+                    [image, confidence],
+                    axis=0
+                )
+                #print("gVol load:", time.time() - t0)
+            # NORMALIZED COORDINATES
+
+            Z,Y,X = self.volume_shapes[vol_id]
+
+            z0,y0,x0 = item["start_coord"]
+
+            dz,dy,dx = item["patch_size"]
+
+
+            z_coord = torch.arange(
+                z0,
+                z0+dz
+            ).float() / (Z-1)
+
+            y_coord = torch.arange(
+                y0,
+                y0+dy
+            ).float() / (Y-1)
+
+            x_coord = torch.arange(
+                x0,
+                x0+dx
+            ).float() / (X-1)
+
+
+            zz,yy,xx = torch.meshgrid(
+                z_coord,
+                y_coord,
+                x_coord,
+                indexing="ij"
+            )
+
+
+            coord = torch.stack(
+                [
+                    zz,
+                    yy,
+                    xx
+                ],
+                dim=0
+            )
+            # CONVERT TO TENSOR
+            inp = torch.from_numpy(inp.astype(np.float32)).unsqueeze(0)
+            inp = torch.cat([inp,coord],dim=0)
+            gt  = torch.from_numpy(gt.astype(np.float32)).unsqueeze(0)
+            gVol = torch.from_numpy(gVol.astype(np.float32))
+            return inp, gt, gVol
         else:
             raise ValueError(f"Unknown mode: {self.mode}")
 
@@ -191,7 +341,11 @@ def load_and_process_data(
     """
     train_full = os.path.join(data_root, "train/full")
     train_interp = os.path.join(data_root, "train/interpolated")
-    if mode == "dense_global":
+    
+    #hardcode paths to external ssd for faster reading 
+    train_full = "/media/rishabh/Extreme SSD/XU2024/train/full"
+    train_interp = "/media/rishabh/Extreme SSD/XU2024/train/interpolated"
+    if mode in ["dense_global", "dense_global_cord"]:
         train_global="/media/rishabh/3886cc6f-c5b1-41b9-8e44-b22a71ef2d75/mousebrain_downsampled/train/downsampled_256"
     else:
         train_global=None
@@ -205,7 +359,7 @@ def load_and_process_data(
     #train_meta = train_meta[:10] #debugging only!!!!!!!! #debug
     val_full = os.path.join(data_root, "val/full")
     val_interp = os.path.join(data_root, "val/interpolated")
-    if mode == "dense_global":
+    if mode in ["dense_global", "dense_global_cord"]:
         val_global = "/media/rishabh/3886cc6f-c5b1-41b9-8e44-b22a71ef2d75/mousebrain_downsampled/val/downsampled_256"
     else:
         val_global=None

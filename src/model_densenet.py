@@ -100,7 +100,7 @@ class AttentionBlock3D(nn.Module):
 # Dense Layer
 # ============================================================
 # Each layer:
-# 3x3x3 Conv -> BN -> ELU -> 1x1x1 Conv -> BN -> ELU
+# 1x1x1 Conv -> BN -> ELU -> 3x3x3 Conv -> BN -> ELU
 # ============================================================
 
 class DenseLayer3D(nn.Module):
@@ -460,19 +460,19 @@ class CrossAttention3D(nn.Module):
         head_dim = c // self.n_heads
         scale = 1 / math.sqrt(math.sqrt(head_dim))
         
-        # Reshape für Multi-Head Attention
+        # Reshape for Multi-Head Attention
         q = q.view(b * self.n_heads, head_dim, -1)
         k = k.view(b * self.n_heads, head_dim, -1)
         v = v.view(b * self.n_heads, head_dim, -1)
         
-        # Attention Weights berechnen: Q * K^T
+        # Calcualte Attention Weights : Q * K^T
         weight = torch.einsum("bcn,bcm->bnm", q * scale, k * scale)
         weight = torch.softmax(weight.float(), dim=-1).type(weight.dtype)
         
-        # Attention auf V anwenden
+        # Attention used on V 
         a = torch.einsum("bnm,bcm->bcn", weight, v)
         
-        # Zurück in die Ursprungsform
+        # Back to original shape
         a = a.reshape(b, c, -1)
         out = self.proj_out(a).reshape(b, c, d, h, w)
         
@@ -674,6 +674,557 @@ class DenseNet_with_global(nn.Module):
             #secodn crossattention
             
             if i == 0:            
+                x = self.cross_attention_up1(x, global_features)
+            
+        # Final reconstruction
+        x = self.final_conv(x)
+        #print("After final_conv:", x.shape)
+
+        return torch.sigmoid(x)  # bound to [0,1]
+# ============================================================
+# Dense U-Net 3D with coordiantes 
+# ============================================================
+# Input:
+# (B, C, 128, 128, 128)
+# ============================================================
+
+class DenseNet_Cord(nn.Module):
+
+    def __init__(
+        self,
+        channels,
+        num_layers_per_block=5,
+        num_dense_blocks=5,
+        number_of_channels=16,
+        n_heads=4
+    ):
+        super().__init__()
+
+        # Channel configuration
+        if channels == "H" or channels == "E" or channels == "image":
+            in_channels = 4
+            out_channels = 1
+
+        elif channels == "HE":
+            in_channels = 5
+            out_channels = 2
+
+        else:
+            raise ValueError(
+                f"Invalid channels argument: {channels}. "
+                f"Expected 'H', 'E', or 'HE'."
+            )
+
+
+        # Initial Convolution
+        self.init_conv = nn.Conv3d(
+            in_channels,
+            number_of_channels*2,
+            kernel_size=3,
+            padding=1,
+            bias=False
+        )
+
+        # Encoder
+        self.down_blocks = nn.ModuleList()
+        self.down_transitions = nn.ModuleList()
+
+        channels = number_of_channels*2
+
+        self.skip_channels = []
+
+        for _ in range(num_dense_blocks):
+
+            block = DenseBlock3D(
+                channels,
+                num_layers_per_block,
+                number_of_channels
+            )
+
+            channels = block.out_channels
+
+            self.skip_channels.append(channels)
+
+            self.down_blocks.append(block)
+
+            self.down_transitions.append(
+                TransitionDown3D(channels)
+            )
+
+        # Bottleneck
+        self.bottleneck = DenseBlock3D(
+            channels,
+            num_layers_per_block,
+            number_of_channels     
+        )
+
+        channels = self.bottleneck.out_channels
+
+
+        self.attention = AttentionBlock3D(
+            channels,
+            n_heads
+        )
+
+        # Decoder
+        self.up_transitions = nn.ModuleList()
+        self.up_blocks = nn.ModuleList()
+
+        reversed_skip_channels = self.skip_channels[::-1]
+
+        for skip_ch in reversed_skip_channels:
+
+            # Upsampling
+            self.up_transitions.append(
+                TransitionUp3D(
+                    channels,
+                    skip_ch
+                )
+            )
+
+            # Concatenation:
+            # upsampled + skip connection
+            in_ch = skip_ch + skip_ch   # concat(up + skip)
+
+            block = DenseBlock3D(
+                in_ch,
+                num_layers_per_block,
+                number_of_channels
+            )
+
+            self.up_blocks.append(block)
+
+            channels = block.out_channels
+
+        # Final Convolution 
+        self.final_conv = nn.Conv3d(
+            channels,
+            out_channels,
+            kernel_size=1
+        )
+
+    def forward(self, x):
+
+        # Initial features
+        #print("Input:", x.shape)
+        x = self.init_conv(x)
+        #print("After init_conv:", x.shape)
+
+        # Store skip connections
+        skips = []
+
+        # Encoder
+        for i, (block, transition) in enumerate(zip(
+            self.down_blocks,
+            self.down_transitions
+        )):
+
+            x = block(x)
+            #print(f"After down_block {i}:", x.shape)
+
+            skips.append(x)
+
+            x = transition(x)
+            #print(f"After down_transition {i}:", x.shape)
+
+        # Bottleneck
+        x = self.bottleneck(x)
+        #print("After bottleneck:", x.shape)
+        #Attention
+        
+        x = self.attention(x)
+
+        # Reverse skip connections
+        skips = skips[::-1]
+
+        # Decoder
+        for i, (up, block, skip) in enumerate(zip(
+            self.up_transitions,
+            self.up_blocks,
+            skips
+        )):
+
+            x = up(x)
+            #print(f"After up {i}:", x.shape)
+
+            # U-Net skip connection
+            x = torch.cat([x, skip], dim=1)
+            #print(f"After concat {i}:", x.shape)
+
+            x = block(x)
+            #print(f"After up_block {i}:", x.shape)
+
+        # Final reconstruction
+        x = self.final_conv(x)
+        #print("After final_conv:", x.shape)
+
+        return torch.sigmoid(x)  # bound to [0,1]
+# ============================================================
+# Dense U-Net 3D with global information and coordiantes 
+# ============================================================
+class SinusoidalPE3D(nn.Module):
+    def __init__(self, out_channels):
+        super().__init__()
+        assert out_channels % 6 == 0, "Channels must be divisible by 6"
+        self.num_frequencies = out_channels // 6
+
+    def forward(self, coords):
+        """
+        Input: coords mit Shape (B, 3, D, H, W) im Wertebereich [0, 1]
+        Output: Positional Encoding mit Shape (B, out_channels, D, H, W)
+        """
+        B, C, D, H, W = coords.shape
+        
+        freq_bands = (2 ** torch.arange(self.num_frequencies, device=coords.device)) * math.pi
+
+        freq_bands = freq_bands.view(1, 1, -1, 1, 1, 1)
+        
+        coords_expanded = coords.unsqueeze(2)
+        
+        scaled = coords_expanded * freq_bands
+        
+        pe_sin = torch.sin(scaled)
+        pe_cos = torch.cos(scaled)
+        
+        pe = torch.cat([pe_sin, pe_cos], dim=2)
+        
+        pe = pe.view(B, -1, D, H, W)
+        
+        return pe
+def create_grid_from_bounds(
+    z_min,z_max,
+    y_min,y_max,
+    x_min,x_max,
+    size
+):
+
+    B = z_min.shape[0]
+    D,H,W = size
+
+    z = torch.linspace(
+        0,1,D,
+        device=z_min.device
+    )[None,:,None,None]
+
+    y = torch.linspace(
+        0,1,H,
+        device=z_min.device
+    )[None,None,:,None]
+
+    x = torch.linspace(
+        0,1,W,
+        device=z_min.device
+    )[None,None,None,:]
+
+
+    z = z_min[:,None,None,None] + \
+        z*(z_max-z_min)[:,None,None,None]
+
+    y = y_min[:,None,None,None] + \
+        y*(y_max-y_min)[:,None,None,None]
+
+    x = x_min[:,None,None,None] + \
+        x*(x_max-x_min)[:,None,None,None]
+
+
+    zz = z.expand(B,D,H,W)
+    yy = y.expand(B,D,H,W)
+    xx = x.expand(B,D,H,W)
+
+
+    return torch.stack(
+        [zz,yy,xx],
+        dim=1
+    )
+def create_global_grid(size, batch_size, device):
+
+    D,H,W = size
+
+    z = torch.linspace(0,1,D,device=device)
+    y = torch.linspace(0,1,H,device=device)
+    x = torch.linspace(0,1,W,device=device)
+
+    zz,yy,xx = torch.meshgrid(
+        z,y,x,
+        indexing="ij"
+    )
+
+    grid = torch.stack(
+        [zz,yy,xx],
+        dim=0
+    )
+
+    return grid.unsqueeze(0).repeat(
+        batch_size,1,1,1,1
+    )
+# ============================================================
+# Input:
+# (B, C, 128, 128, 128) and (B,C+1,~256,~256,~256)
+# ============================================================
+class DenseNet_with_global_cord(nn.Module):
+
+    def __init__(
+        self,
+        channels,
+        num_layers_per_block=5,
+        num_dense_blocks=5,
+        number_of_channels=16,
+        n_heads=4
+    ):
+        super().__init__()
+
+        # Channel configuration
+        self.channels = channels
+        if channels == "H" or channels == "E" or channels == "image":
+            in_channels = 4
+            out_channels = 1
+
+        elif channels == "HE":
+            in_channels = 5
+            out_channels = 2
+
+        else:
+            raise ValueError(
+                f"Invalid channels argument: {channels}. "
+                f"Expected 'H', 'E', or 'HE'."
+            )
+
+
+        # Initial Convolution
+        self.init_conv = nn.Conv3d(
+            in_channels,
+            number_of_channels*2,
+            kernel_size=3,
+            padding=1,
+            bias=False
+        )
+
+        # Encoder
+        self.down_blocks = nn.ModuleList()
+        self.down_transitions = nn.ModuleList()
+
+        channels = number_of_channels*2
+
+        self.skip_channels = []
+
+        for _ in range(num_dense_blocks):
+
+            block = DenseBlock3D(
+                channels,
+                num_layers_per_block,
+                number_of_channels
+            )
+
+            channels = block.out_channels
+
+            self.skip_channels.append(channels)
+
+            self.down_blocks.append(block)
+
+            self.down_transitions.append(
+                TransitionDown3D(channels)
+            )
+        # Global volume encoder
+        self.gvol_out_channels = 512
+        self.gVol_encoder = GVolEncoder(
+                    input_channels=in_channels-2, 
+                    out_channels=self.gvol_out_channels
+                )
+        
+        # Bottleneck
+        self.bottleneck = DenseBlock3D(
+            channels,
+            num_layers_per_block,
+            number_of_channels     
+        )
+
+        channels = self.bottleneck.out_channels
+
+        #self attention 
+        self.attention = AttentionBlock3D(
+            channels,
+            n_heads
+        )
+        # cross attention 
+        self.cross_attention = CrossAttention3D(
+            channels=channels, 
+            context_channels=self.gvol_out_channels, 
+            n_heads=n_heads
+        )
+        #positional encoding 
+        pe_channels = 192
+        self.local_pe = SinusoidalPE3D(pe_channels)
+
+        self.local_pe_proj = nn.Conv3d(
+            pe_channels,
+            channels,
+            kernel_size=1
+        )
+        self.global_pe = SinusoidalPE3D(pe_channels)
+
+        self.global_pe_proj = nn.Conv3d(
+            pe_channels,
+            self.gvol_out_channels,
+            1
+        )
+        # Decoder
+        self.up_transitions = nn.ModuleList()
+        self.up_blocks = nn.ModuleList()
+
+        reversed_skip_channels = self.skip_channels[::-1]
+
+        for i, skip_ch in enumerate(reversed_skip_channels):
+
+            # Upsampling
+            self.up_transitions.append(
+                TransitionUp3D(
+                    channels,
+                    skip_ch
+                )
+            )
+
+            # Concatenation:
+            # upsampled + skip connection
+            in_ch = skip_ch + skip_ch   # concat(up + skip)
+
+            block = DenseBlock3D(
+                in_ch,
+                num_layers_per_block,
+                number_of_channels
+            )
+
+            self.up_blocks.append(block)
+            #crossattention after first resblcok 
+            
+            if i == 0:
+                self.cross_attention_up1 = CrossAttention3D(
+                    channels=block.out_channels, 
+                    context_channels=self.gvol_out_channels, 
+                    n_heads=n_heads+1
+                )
+
+                self.local_pe_proj_up1 = nn.Conv3d(
+                    pe_channels,
+                    block.out_channels,
+                    kernel_size=1
+                )
+            
+            channels = block.out_channels
+
+        # Final Convolution 
+        self.final_conv = nn.Conv3d(
+            channels,
+            out_channels,
+            kernel_size=1
+        )
+
+    def forward(self, x,x_gVol):
+        #safe coordaintes for later
+        if self.channels=="HE":
+            coord = x[:,2:5].clone()
+        else:
+            coord = x[:,1:4].clone()
+        z_min = coord[:,0].amin(dim=(1,2,3))
+        z_max = coord[:,0].amax(dim=(1,2,3))
+
+        y_min = coord[:,1].amin(dim=(1,2,3))
+        y_max = coord[:,1].amax(dim=(1,2,3))
+
+        x_min = coord[:,2].amin(dim=(1,2,3))
+        x_max = coord[:,2].amax(dim=(1,2,3))
+
+        # Initial features
+        #print("Input:", x.shape)
+        x = self.init_conv(x)
+        #print("After init_conv:", x.shape)
+
+        # Store skip connections
+        skips = []
+
+        # Encoder
+        for i, (block, transition) in enumerate(zip(
+            self.down_blocks,
+            self.down_transitions
+        )):
+
+            x = block(x)
+            #print(f"After down_block {i}:", x.shape)
+
+            skips.append(x)
+
+            x = transition(x)
+            #print(f"After down_transition {i}:", x.shape)
+
+        # Bottleneck
+        x = self.bottleneck(x)
+        #print("After bottleneck:", x.shape)
+        #Self Attention
+        x = self.attention(x)
+        #Encode global information 
+        global_features = self.gVol_encoder(x_gVol)
+        
+
+        #add postional encoding 
+        local_coord = create_grid_from_bounds(
+            z_min,
+            z_max,
+            y_min,
+            y_max,
+            x_min,
+            x_max,
+            size=x.shape[-3:]
+        )
+        local_pe = self.local_pe(local_coord)
+        local_pe = self.local_pe_proj(local_pe) # ensure right dimension
+
+        x = x + local_pe
+        global_coord = create_global_grid(
+            global_features.shape[-3:],
+            global_features.shape[0],
+            global_features.device
+        )
+        global_pe = self.global_pe(global_coord)
+        global_pe = self.global_pe_proj(global_pe)
+        global_features = global_features + global_pe
+        # Cross-Attention         
+        x = self.cross_attention(x, global_features)
+
+        # Reverse skip connections
+        skips = skips[::-1]
+
+        # Decoder
+        for i, (up, block, skip) in enumerate(zip(
+            self.up_transitions,
+            self.up_blocks,
+            skips
+        )):
+
+            x = up(x)
+            #print(f"After up {i}:", x.shape)
+
+            # U-Net skip connection
+            x = torch.cat([x, skip], dim=1)
+            #print(f"After concat {i}:", x.shape)
+
+            x = block(x)
+            #print(f"After up_block {i}:", x.shape)
+            #secodn crossattention
+            
+            if i == 0:            
+                #add postional encoding 
+                local_coord = create_grid_from_bounds(
+                    z_min,
+                    z_max,
+                    y_min,
+                    y_max,
+                    x_min,
+                    x_max,
+                    size=x.shape[-3:]
+                )
+                local_pe = self.local_pe(local_coord)
+                local_pe = self.local_pe_proj_up1(local_pe)
+
+                x = x + local_pe
                 x = self.cross_attention_up1(x, global_features)
             
         # Final reconstruction

@@ -9,7 +9,7 @@ import sys
 import os
 
 sys.path.append(os.path.abspath(".."))
-from src.model_densenet import DenseNet, DenseNet_with_global
+from src.model_densenet import DenseNet, DenseNet_with_global, DenseNet_Cord, DenseNet_with_global_cord
 from tqdm import tqdm
 
 from skimage.metrics import structural_similarity as ssim
@@ -55,8 +55,33 @@ def gaussian_3d(dz, dy, dx):
         gy[None, :, None] *
         gx[None, None, :]
     ).astype(np.float32)
+# =========================================================
+# ADD COORDINATES
+# =========================================================
+def add_coordinate_channels(patch, start_coord, volume_shape):
+    """
+    patch: (C,D,H,W)
+    """
 
+    z0, y0, x0 = start_coord
+    Z, Y, X = volume_shape
 
+    dz, dy, dx = patch.shape[1:]
+
+    z_coord = torch.arange(z0, z0 + dz).float() / (Z - 1)
+    y_coord = torch.arange(y0, y0 + dy).float() / (Y - 1)
+    x_coord = torch.arange(x0, x0 + dx).float() / (X - 1)
+
+    zz, yy, xx = torch.meshgrid(
+        z_coord,
+        y_coord,
+        x_coord,
+        indexing="ij"
+    )
+
+    coord = torch.stack([zz, yy, xx], dim=0).numpy().astype(np.float32)
+
+    return np.concatenate([patch, coord], axis=0)
 # =========================================================
 # MODEL INFERENCE
 # =========================================================
@@ -105,7 +130,7 @@ def ssim_3d(gt, pred):
     return float(np.mean(scores))
 
 
-def hfen_3d(gt, pred, sigma=1.0):
+def hfen_3d(gt, pred, sigma=1.5):
     """High Frequency Error Norm using Laplacian of Gaussian."""
     gt_log = gaussian_laplace(gt, sigma=sigma)
     pr_log = gaussian_laplace(pred, sigma=sigma)
@@ -121,7 +146,7 @@ def main():
     parser = argparse.ArgumentParser()
 
     parser.add_argument("--model_path",
-                        default="/home/rishabh/Desktop/3D_sparse_sampling_inpainting/densenet_exps_new/best_model.pth")
+                        default="/home/rishabh/Desktop/3D_sparse_sampling_inpainting/densenet_exps_new_val_500/best_model.pth")
 
     parser.add_argument("--volume",
                         default="/media/rishabh/SSD_1/Data_Pathology_3D/subvolumes/test/interpolated/c002_B_subvol_006_sparse5_interpolated.h5")
@@ -130,7 +155,8 @@ def main():
                         default="/media/rishabh/SSD_1/Data_Pathology_3D/subvolumes/test/patch_coordinates_test_128_overlap_10.json")
 
     parser.add_argument("--index", type=int, default=0)
-    parser.add_argument("--with_global", action="store_true") # without this argument it is inference without globall information
+    parser.add_argument("--with_global", action="store_true") # without this argument it is inference without global information
+    parser.add_argument("--with_cord", action="store_true") # without this argument it is inference without coord information
 
     args = parser.parse_args()
 
@@ -172,6 +198,7 @@ def main():
             gt = np.stack([f_gt["H"][:], f_gt["E"][:]], axis=0)
 
     gt = gt.astype(np.float32)
+    Z, Y, X = gt.shape[-3:]
 
     # =====================================================
     # LOAD INTERPOLATION
@@ -203,34 +230,66 @@ def main():
     path_parts = Path(args.model_path).parts
 
     if args.with_global:
-        if "densenet_with_global_exps_new" not in path_parts:
-            raise ValueError(
-                f"model_path must be inside a 'densenet_with_global_exps_new' directory. "
-                f"Got: {args.model_path}"
-            )
-        model = DenseNet_with_global(
-        num_dense_blocks=model_config["num_dense_blocks"],
-        num_layers_per_block=model_config["num_layers_per_block"],
-        channels=model_config["channels"],
-        number_of_channels=model_config["number_of_channels"],
-        n_heads=model_config["n_heads"]
-        ).to(device)
-        print("Model: DenseNet_with_global")
-    else:
-        if "densenet_exps_new" not in path_parts:
-            raise ValueError(
-                f"model_path must be inside a 'densenet_exps_new' directory. "
-                f"Got: {args.model_path}"
-            )
-
-        model = DenseNet(
+        if args.with_cord:
+            if "densenet_with_global_cord_exps_new" not in path_parts:
+                raise ValueError(
+                    f"model_path must be inside a 'densenet_with_global_cord_exps_new' directory. "
+                    f"Got: {args.model_path}"
+                )
+            model = DenseNet_with_global_cord(
             num_dense_blocks=model_config["num_dense_blocks"],
             num_layers_per_block=model_config["num_layers_per_block"],
             channels=model_config["channels"],
             number_of_channels=model_config["number_of_channels"],
             n_heads=model_config["n_heads"]
-            ).to(device)    
-        print("Model: DenseNet")
+            ).to(device)
+            print("Model: DenseNet_with_global_cord")
+        else:
+            if "densenet_with_global_exps_new" not in path_parts:
+                raise ValueError(
+                    f"model_path must be inside a 'densenet_with_global_exps_new' directory. "
+                    f"Got: {args.model_path}"
+                )
+            model = DenseNet_with_global(
+            num_dense_blocks=model_config["num_dense_blocks"],
+            num_layers_per_block=model_config["num_layers_per_block"],
+            channels=model_config["channels"],
+            number_of_channels=model_config["number_of_channels"],
+            n_heads=model_config["n_heads"]
+            ).to(device)
+            print("Model: DenseNet_with_global")
+    else:
+        if args.with_cord:
+            if "densenet_cord_exps_new" not in path_parts:
+                raise ValueError(
+                    f"model_path must be inside a 'densenet_cord_exps_new' directory. "
+                    f"Got: {args.model_path}"
+                )
+
+            model = DenseNet_Cord(
+                num_dense_blocks=model_config["num_dense_blocks"],
+                num_layers_per_block=model_config["num_layers_per_block"],
+                channels=model_config["channels"],
+                number_of_channels=model_config["number_of_channels"],
+                n_heads=model_config["n_heads"]
+                ).to(device)    
+            print("Model: DenseNet_cord")
+
+        else:
+            if "densenet_exps_new" not in path_parts and "densenet_exps_new_val_500" not in path_parts:
+                raise ValueError(
+                    f"model_path must be inside a 'densenet_exps_new' directory. "
+                    f"Got: {args.model_path}"
+                )
+
+            model = DenseNet(
+                num_dense_blocks=model_config["num_dense_blocks"],
+                num_layers_per_block=model_config["num_layers_per_block"],
+                channels=model_config["channels"],
+                number_of_channels=model_config["number_of_channels"],
+                n_heads=model_config["n_heads"]
+                ).to(device)    
+            print("Model: DenseNet")
     
     ckpt = torch.load(args.model_path, map_location=device)
     model.load_state_dict(ckpt["ema_model"])
@@ -311,6 +370,13 @@ def main():
         dz, dy, dx = item["patch_size"]
 
         patch = interp[:, z:z+dz, y:y+dy, x:x+dx]
+        if args.with_cord:
+            patch = add_coordinate_channels(
+                patch,
+                (z, y, x),
+                (Z, Y, X)
+            )
+
         pred = run_model(model, patch, g_vol)
 
         recon[:, z:z+dz, y:y+dy, x:x+dx] += pred * w_exp
@@ -364,3 +430,5 @@ if __name__ == "__main__":
 
 #python inference_densenet_calculate.py 
 #python inference_densenet_calculate.py --with_global --model_path "/home/rishabh/Desktop/3D_sparse_sampling_inpainting/densenet_with_global_exps_new/best_model.pth"
+#python inference_densenet_calculate.py --with_cord --model_path "/home/rishabh/Desktop/3D_sparse_sampling_inpainting/densenet_cord_exps_new/best_model.pth"
+#python inference_densenet_calculate.py --with_global --with_cord --model_path "/home/rishabh/Desktop/3D_sparse_sampling_inpainting/densenet_with_global_cord_exps_new/best_model.pth"

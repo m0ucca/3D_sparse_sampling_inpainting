@@ -108,7 +108,8 @@ def train():
         batch_size=config["batch_size"],
         mode="dense_global",
         channels=config["channels"],
-        total_training_steps=config["max_steps"]
+        total_training_steps=config["max_steps"],
+        resume_step=0
     )
 
     early_stopping = EarlyStopping(patience=10, min_delta=1e-5)

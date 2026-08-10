@@ -335,3 +335,109 @@ for layer, visible in original_visibility.items():
     layer.visible = visible
 
 print("Fertig.")
+
+
+
+
+
+
+
+
+
+from PIL import Image
+from pathlib import Path
+import re
+import time
+
+# =====================================================
+# SETTINGS
+# =====================================================
+volume_name = "c002_B_subvol_006"
+z_offset = 480  # True Z index of the first displayed slice
+
+output_dir = Path(volume_name)
+output_dir.mkdir(exist_ok=True)
+
+# =====================================================
+
+# Number of Z slices
+n_z = viewer.layers[0].data.shape[0]
+
+# Remember original visibility
+original_visibility = {layer: layer.visible for layer in viewer.layers}
+
+# Remember original position
+original_step = tuple(viewer.dims.current_step)
+
+for layer in viewer.layers:
+
+    # Only process image layers
+    if not hasattr(layer, "colormap"):
+        continue
+
+    safe_layer_name = re.sub(r"[^a-zA-Z0-9_-]", "_", layer.name)
+
+    # Create output folder for this layer
+    layer_dir = output_dir / safe_layer_name
+    layer_dir.mkdir(exist_ok=True)
+
+    print(f"\nExporting layer: {layer.name}")
+
+    # Hide all layers
+    for l in viewer.layers:
+        l.visible = False
+
+    # Show only current layer
+    layer.visible = True
+
+    for local_z in range(n_z):
+
+        true_z = z_offset + local_z
+
+        # Move to current slice
+        step = list(viewer.dims.current_step)
+        step[0] = local_z
+        viewer.dims.current_step = tuple(step)
+
+        # Allow Napari to update
+        viewer.window.qt_viewer.canvas.native.repaint()
+        time.sleep(0.05)
+
+        # Export current view
+        img = viewer.export_figure()
+
+        Image.fromarray(img).save(
+            layer_dir / f"{volume_name}_z{true_z:03d}.png"
+        )
+
+    print(f"Finished {layer.name}")
+
+# Restore original visibility
+for layer, visible in original_visibility.items():
+    layer.visible = visible
+
+# Restore original slice position
+viewer.dims.current_step = original_step
+
+print("\nDone.")
+
+
+
+
+
+
+from PIL import Image
+
+name = "c002_B_subvol_006_z503_Interpolation_E"
+
+layer = viewer.layers.selection.active
+
+
+
+# Farbversion
+img = viewer.export_figure()
+Image.fromarray(img).save(f"{name}.png")
+
+print(f"Gespeichert: {name}.png")
+
+
