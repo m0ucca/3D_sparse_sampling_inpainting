@@ -5501,7 +5501,7 @@
         <mxCell id="8g0Aw54gXX7ITLSLq7q1-5" parent="8g0Aw54gXX7ITLSLq7q1-6" style="text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;rounded=0;fontSize=9;fontFamily=TeX Gyre Pagella;" value="Z" vertex="1">
           <mxGeometry height="8" width="8" y="29" as="geometry" />
         </mxCell>
-        <mxCell id="J_xYloFSbH74TWS-3FyC-3" edge="1" parent="8LyghJYfwuPLNHd0irwN-1" source="8LyghJYfwuPLNHd0irwN-44" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;sourcePerimeterSpacing=4;targetPerimeterSpacing=4;shape=flexArrow;strokeWidth=1;startSize=0;endSize=7;labelBackgroundColor=none;width=15;" target="8LyghJYfwuPLNHd0irwN-46" value="&lt;font face=&quot;TeX Gyre Pagella&quot;&gt;Inpainting&amp;nbsp;&lt;/font&gt;">
+        <mxCell id="J_xYloFSbH74TWS-3FyC-3" edge="1" parent="8LyghJYfwuPLNHd0irwN-1" source="8LyghJYfwuPLNHd0irwN-44" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;sourcePerimeterSpacing=4;targetPerimeterSpacing=4;shape=flexArrow;strokeWidth=1;startSize=0;endSize=7;labelBackgroundColor=none;width=15;" target="8LyghJYfwuPLNHd0irwN-46" value="&lt;font face=&quot;TeX Gyre Pagella&quot;&gt;3D Inpainting&amp;nbsp;&lt;/font&gt;">
           <mxGeometry relative="1" as="geometry">
             <mxPoint as="offset" />
           </mxGeometry>
