@@ -1,7 +1,8 @@
 import os
 import re
-import h5py
 from collections import defaultdict
+
+import h5py
 
 # =========================================================
 # CONFIG
@@ -23,6 +24,7 @@ pattern_sparse = re.compile(r"(.+)_subvol_(\d+)_sparse\d+\.h5$")
 # HELPERS
 # =========================================================
 
+
 def collect_files(folder, sparse=False):
 
     patients = defaultdict(list)
@@ -32,11 +34,7 @@ def collect_files(folder, sparse=False):
         if not fname.endswith(".h5"):
             continue
 
-        match = (
-            pattern_sparse.match(fname)
-            if sparse
-            else pattern_full.match(fname)
-        )
+        match = pattern_sparse.match(fname) if sparse else pattern_full.match(fname)
 
         if match is None:
             continue
@@ -83,9 +81,7 @@ def summarize_patient(entries):
 full_patients = collect_files(FULL_DIR, sparse=False)
 sparse_patients = collect_files(SPARSE_DIR, sparse=True)
 
-all_patients = sorted(
-    set(full_patients.keys()) | set(sparse_patients.keys())
-)
+all_patients = sorted(set(full_patients.keys()) | set(sparse_patients.keys()))
 
 # =========================================================
 # CHECKS
@@ -146,10 +142,7 @@ for patient in all_patients:
 
     if full_info["count"] != sparse_info["count"]:
 
-        msg = (
-            f"Mismatch FULL={full_info['count']} "
-            f"SPARSE={sparse_info['count']}"
-        )
+        msg = f"Mismatch FULL={full_info['count']} " f"SPARSE={sparse_info['count']}"
 
         print(f"[PROBLEM] {msg}")
 
@@ -158,22 +151,16 @@ for patient in all_patients:
     # -----------------------------------------------------
     # Check z_end divisibility by 10
     # -----------------------------------------------------
-    if full_info["z_end"] % 8 == 0 and full_info["z_end"] % 10 == 0 :
+    if full_info["z_end"] % 8 == 0 and full_info["z_end"] % 10 == 0:
 
-        msg = (
-            f"FULL last z_end={full_info['z_end']} "
-            f"(divisible by 10)"
-        )
+        msg = f"FULL last z_end={full_info['z_end']} " f"(divisible by 10)"
 
         print(f"[PROBLEM] {msg}")
 
         problems.append((patient, msg))
-    if sparse_info["z_end"] % 8 == 0 and sparse_info["z_end"] % 10 == 0 :
+    if sparse_info["z_end"] % 8 == 0 and sparse_info["z_end"] % 10 == 0:
 
-        msg = (
-            f"SPARSE last z_end={sparse_info['z_end']} "
-            f"(divisible by 10)"
-        )
+        msg = f"SPARSE last z_end={sparse_info['z_end']} " f"(divisible by 10)"
 
         print(f"[PROBLEM] {msg}")
 

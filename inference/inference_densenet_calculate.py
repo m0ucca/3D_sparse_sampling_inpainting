@@ -1,20 +1,21 @@
-import torch
-import numpy as np
 import argparse
-import h5py
 import json
-from pathlib import Path
+import os
 import re
 import sys
-import os
+from pathlib import Path
+
+import h5py
+import numpy as np
+import torch
 
 sys.path.append(os.path.abspath(".."))
-from src.model_densenet import DenseNet, DenseNet_with_global, DenseNet_Cord, DenseNet_with_global_cord
+from scipy.ndimage import gaussian_laplace
+from skimage.metrics import structural_similarity as ssim
 from tqdm import tqdm
 
-from skimage.metrics import structural_similarity as ssim
-from scipy.ndimage import gaussian_laplace
-
+from src.model_densenet import (DenseNet, DenseNet_Cord, DenseNet_with_global,
+                                DenseNet_with_global_cord)
 
 # =========================================================
 # CONFIG
@@ -25,8 +26,8 @@ model_config = {
     "num_dense_blocks": 5,
     "num_layers_per_block": 5,
     "number_of_channels": 10,
-    "channels": "HE",   # supports H, E, HE
-    "n_heads": 4
+    "channels": "HE",  # supports H, E, HE
+    "n_heads": 4,
 }
 
 
@@ -50,11 +51,11 @@ def gaussian_3d(dz, dy, dx):
     gy = gaussian_1d(dy)
     gx = gaussian_1d(dx)
 
-    return (
-        gz[:, None, None] *
-        gy[None, :, None] *
-        gx[None, None, :]
-    ).astype(np.float32)
+    return (gz[:, None, None] * gy[None, :, None] * gx[None, None, :]).astype(
+        np.float32
+    )
+
+
 # =========================================================
 # ADD COORDINATES
 # =========================================================
@@ -72,20 +73,17 @@ def add_coordinate_channels(patch, start_coord, volume_shape):
     y_coord = torch.arange(y0, y0 + dy).float() / (Y - 1)
     x_coord = torch.arange(x0, x0 + dx).float() / (X - 1)
 
-    zz, yy, xx = torch.meshgrid(
-        z_coord,
-        y_coord,
-        x_coord,
-        indexing="ij"
-    )
+    zz, yy, xx = torch.meshgrid(z_coord, y_coord, x_coord, indexing="ij")
 
     coord = torch.stack([zz, yy, xx], dim=0).numpy().astype(np.float32)
 
     return np.concatenate([patch, coord], axis=0)
+
+
 # =========================================================
 # MODEL INFERENCE
 # =========================================================
-def run_model(model, patch,g_vol):
+def run_model(model, patch, g_vol):
     """
     Runs inference for a single patch.
     """
@@ -112,7 +110,7 @@ def psnr(gt, pred, max_val=None):
     mse = np.mean((gt - pred) ** 2)
     if max_val is None:
         max_val = gt.max()
-    return 10 * np.log10((max_val ** 2) / (mse + 1e-8))
+    return 10 * np.log10((max_val**2) / (mse + 1e-8))
 
 
 def ssim_3d(gt, pred):
@@ -123,9 +121,7 @@ def ssim_3d(gt, pred):
         gt_z = gt[z]
         pr_z = pred[z]
 
-        scores.append(
-            ssim(gt_z, pr_z, data_range=1)
-        )
+        scores.append(ssim(gt_z, pr_z, data_range=1))
 
     return float(np.mean(scores))
 
@@ -145,23 +141,32 @@ def main():
 
     parser = argparse.ArgumentParser()
 
-    parser.add_argument("--model_path",
-                        default="/home/rishabh/Desktop/3D_sparse_sampling_inpainting/densenet_exps_new_val_500/best_model.pth")
+    parser.add_argument(
+        "--model_path",
+        default="/home/rishabh/Desktop/3D_sparse_sampling_inpainting/densenet_exps_new_val_500/best_model.pth",
+    )
 
-    parser.add_argument("--volume",
-                        default="/media/rishabh/SSD_1/Data_Pathology_3D/subvolumes/test/interpolated/c002_B_subvol_006_sparse5_interpolated.h5")
+    parser.add_argument(
+        "--volume",
+        default="/media/rishabh/SSD_1/Data_Pathology_3D/subvolumes/test/interpolated/c002_B_subvol_006_sparse5_interpolated.h5",
+    )
 
-    parser.add_argument("--coords_path",
-                        default="/media/rishabh/SSD_1/Data_Pathology_3D/subvolumes/test/patch_coordinates_test_128_overlap_10.json")
+    parser.add_argument(
+        "--coords_path",
+        default="/media/rishabh/SSD_1/Data_Pathology_3D/subvolumes/test/patch_coordinates_test_128_overlap_10.json",
+    )
 
     parser.add_argument("--index", type=int, default=0)
-    parser.add_argument("--with_global", action="store_true") # without this argument it is inference without global information
-    parser.add_argument("--with_cord", action="store_true") # without this argument it is inference without coord information
+    parser.add_argument(
+        "--with_global", action="store_true"
+    )  # without this argument it is inference without global information
+    parser.add_argument(
+        "--with_cord", action="store_true"
+    )  # without this argument it is inference without coord information
 
     args = parser.parse_args()
 
     print(f"Device: {device}")
-
 
     # =====================================================
     # IDENTIFY VOLUME ID
@@ -172,7 +177,6 @@ def main():
     volume_id = volume_id.replace("_interpolated", "").replace("_full", "")
 
     print(f"Volume ID: {volume_id}")
-
 
     # =====================================================
     # PATH SETUP
@@ -209,8 +213,9 @@ def main():
         elif model_config["channels"] == "E":
             interp = f_interp["E"][:].astype(np.float32)
         elif model_config["channels"] == "HE":
-            interp = np.stack([f_interp["H"][:], f_interp["E"][:]], axis=0).astype(np.float32)
-
+            interp = np.stack([f_interp["H"][:], f_interp["E"][:]], axis=0).astype(
+                np.float32
+            )
 
     # =====================================================
     # LOAD PATCH METADATA
@@ -237,11 +242,11 @@ def main():
                     f"Got: {args.model_path}"
                 )
             model = DenseNet_with_global_cord(
-            num_dense_blocks=model_config["num_dense_blocks"],
-            num_layers_per_block=model_config["num_layers_per_block"],
-            channels=model_config["channels"],
-            number_of_channels=model_config["number_of_channels"],
-            n_heads=model_config["n_heads"]
+                num_dense_blocks=model_config["num_dense_blocks"],
+                num_layers_per_block=model_config["num_layers_per_block"],
+                channels=model_config["channels"],
+                number_of_channels=model_config["number_of_channels"],
+                n_heads=model_config["n_heads"],
             ).to(device)
             print("Model: DenseNet_with_global_cord")
         else:
@@ -251,11 +256,11 @@ def main():
                     f"Got: {args.model_path}"
                 )
             model = DenseNet_with_global(
-            num_dense_blocks=model_config["num_dense_blocks"],
-            num_layers_per_block=model_config["num_layers_per_block"],
-            channels=model_config["channels"],
-            number_of_channels=model_config["number_of_channels"],
-            n_heads=model_config["n_heads"]
+                num_dense_blocks=model_config["num_dense_blocks"],
+                num_layers_per_block=model_config["num_layers_per_block"],
+                channels=model_config["channels"],
+                number_of_channels=model_config["number_of_channels"],
+                n_heads=model_config["n_heads"],
             ).to(device)
             print("Model: DenseNet_with_global")
     else:
@@ -271,12 +276,15 @@ def main():
                 num_layers_per_block=model_config["num_layers_per_block"],
                 channels=model_config["channels"],
                 number_of_channels=model_config["number_of_channels"],
-                n_heads=model_config["n_heads"]
-                ).to(device)    
+                n_heads=model_config["n_heads"],
+            ).to(device)
             print("Model: DenseNet_cord")
 
         else:
-            if "densenet_exps_new" not in path_parts and "densenet_exps_new_val_500" not in path_parts:
+            if (
+                "densenet_exps_new" not in path_parts
+                and "densenet_exps_new_val_500" not in path_parts
+            ):
                 raise ValueError(
                     f"model_path must be inside a 'densenet_exps_new' directory. "
                     f"Got: {args.model_path}"
@@ -287,50 +295,41 @@ def main():
                 num_layers_per_block=model_config["num_layers_per_block"],
                 channels=model_config["channels"],
                 number_of_channels=model_config["number_of_channels"],
-                n_heads=model_config["n_heads"]
-                ).to(device)    
+                n_heads=model_config["n_heads"],
+            ).to(device)
             print("Model: DenseNet")
-    
+
     ckpt = torch.load(args.model_path, map_location=device)
     model.load_state_dict(ckpt["ema_model"])
     model.eval()
 
     # =====================================================
-    # LOAD DOWNSAMPLED GLOBAEL VOLUME 
+    # LOAD DOWNSAMPLED GLOBAEL VOLUME
     # =====================================================
-    if args.with_global: 
+    if args.with_global:
         with h5py.File(global_path, "r", swmr=True, libver="latest") as f:
 
             if model_config["channels"] == "H":
                 h = f["H"][:]
-                confidence = f["confidence"][:]   
+                confidence = f["confidence"][:]
 
-                g_vol = np.stack(
-                    [h, confidence],
-                    axis=0
-                )
+                g_vol = np.stack([h, confidence], axis=0)
             elif model_config["channels"] == "E":
                 e = f["E"][:]
-                confidence = f["confidence"][:]   
+                confidence = f["confidence"][:]
 
-                g_vol = np.stack(
-                    [e, confidence],
-                    axis=0
-                )
+                g_vol = np.stack([e, confidence], axis=0)
             elif model_config["channels"] == "HE":
 
                 h = f["H"][:]
                 e = f["E"][:]
 
-                confidence = f["confidence"][:]   
+                confidence = f["confidence"][:]
 
-                g_vol = np.stack(
-                    [h, e, confidence],
-                    axis=0
-                )
+                g_vol = np.stack([h, e, confidence], axis=0)
             g_vol = torch.from_numpy(g_vol.astype(np.float32)).unsqueeze(0).to(device)
     else:
-        g_vol=None
+        g_vol = None
     # =====================================================
     # VOLUME SIZE
     # =====================================================
@@ -340,13 +339,11 @@ def main():
 
     out_ch = 2 if model_config["channels"] == "HE" else 1
 
-
     # =====================================================
     # ALLOCATE OUTPUT
     # =====================================================
     recon = np.zeros((out_ch, max_z, max_y, max_x), dtype=np.float32)
     weight = np.zeros((1, max_z, max_y, max_x), dtype=np.float32)
-
 
     # =====================================================
     # GAUSSIAN WINDOW
@@ -359,35 +356,28 @@ def main():
     else:
         w_exp = w[None, ...]
 
-
     # =====================================================
     # RECONSTRUCTION LOOP
     # =====================================================
     print("Running patch inference...")
-    for item in tqdm(meta,total=len(meta), desc="Reconstructing volume", unit="patch"):
+    for item in tqdm(meta, total=len(meta), desc="Reconstructing volume", unit="patch"):
 
         z, y, x = item["start_coord"]
         dz, dy, dx = item["patch_size"]
 
-        patch = interp[:, z:z+dz, y:y+dy, x:x+dx]
+        patch = interp[:, z : z + dz, y : y + dy, x : x + dx]
         if args.with_cord:
-            patch = add_coordinate_channels(
-                patch,
-                (z, y, x),
-                (Z, Y, X)
-            )
+            patch = add_coordinate_channels(patch, (z, y, x), (Z, Y, X))
 
         pred = run_model(model, patch, g_vol)
 
-        recon[:, z:z+dz, y:y+dy, x:x+dx] += pred * w_exp
-        weight[:, z:z+dz, y:y+dy, x:x+dx] += w
-
+        recon[:, z : z + dz, y : y + dy, x : x + dx] += pred * w_exp
+        weight[:, z : z + dz, y : y + dy, x : x + dx] += w
 
     # =====================================================
     # NORMALIZATION
     # =====================================================
     recon = recon / (weight + 1e-8)
-
 
     # =====================================================
     # METRICS COMPARISON
@@ -428,7 +418,7 @@ def main():
 if __name__ == "__main__":
     main()
 
-#python inference_densenet_calculate.py 
-#python inference_densenet_calculate.py --with_global --model_path "/home/rishabh/Desktop/3D_sparse_sampling_inpainting/densenet_with_global_exps_new/best_model.pth"
-#python inference_densenet_calculate.py --with_cord --model_path "/home/rishabh/Desktop/3D_sparse_sampling_inpainting/densenet_cord_exps_new/best_model.pth"
-#python inference_densenet_calculate.py --with_global --with_cord --model_path "/home/rishabh/Desktop/3D_sparse_sampling_inpainting/densenet_with_global_cord_exps_new/best_model.pth"
+# python inference_densenet_calculate.py
+# python inference_densenet_calculate.py --with_global --model_path "/home/rishabh/Desktop/3D_sparse_sampling_inpainting/densenet_with_global_exps_new/best_model.pth"
+# python inference_densenet_calculate.py --with_cord --model_path "/home/rishabh/Desktop/3D_sparse_sampling_inpainting/densenet_cord_exps_new/best_model.pth"
+# python inference_densenet_calculate.py --with_global --with_cord --model_path "/home/rishabh/Desktop/3D_sparse_sampling_inpainting/densenet_with_global_cord_exps_new/best_model.pth"

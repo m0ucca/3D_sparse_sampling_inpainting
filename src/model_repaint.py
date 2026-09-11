@@ -14,24 +14,16 @@
 #
 # This repository was forked from https://github.com/openai/guided-diffusion, which is under the MIT license
 
+import math
 from abc import abstractmethod
 
-import math
-
-from .fp16_util import convert_module_to_f16, convert_module_to_f32
 import torch as th
 import torch.nn as nn
 import torch.nn.functional as F
 
-from .nn import (
-    checkpoint,
-    conv_nd,
-    linear,
-    avg_pool_nd,
-    zero_module,
-    normalization,
-    timestep_embedding,
-)
+from .fp16_util import convert_module_to_f16, convert_module_to_f32
+from .nn import (avg_pool_nd, checkpoint, conv_nd, linear, normalization,
+                 timestep_embedding, zero_module)
 
 
 class TimestepBlock(nn.Module):
@@ -78,14 +70,13 @@ class Upsample(nn.Module):
         self.use_conv = use_conv
         self.dims = dims
         if use_conv:
-            self.conv = conv_nd(dims, self.channels,
-                                self.out_channels, 3, padding=1)
+            self.conv = conv_nd(dims, self.channels, self.out_channels, 3, padding=1)
 
     def forward(self, x):
         assert x.shape[1] == self.channels
         if self.dims == 3:
             x = F.interpolate(
-                x, (x.shape[2]*2, x.shape[3] * 2, x.shape[4] * 2), mode="nearest"
+                x, (x.shape[2] * 2, x.shape[3] * 2, x.shape[4] * 2), mode="nearest"
             )
         else:
             x = F.interpolate(x, scale_factor=2, mode="nearest")
@@ -192,8 +183,7 @@ class ResBlock(TimestepBlock):
             nn.SiLU(),
             nn.Dropout(p=dropout),
             zero_module(
-                conv_nd(dims, self.out_channels,
-                        self.out_channels, 3, padding=1)
+                conv_nd(dims, self.out_channels, self.out_channels, 3, padding=1)
             ),
         )
 
@@ -204,8 +194,7 @@ class ResBlock(TimestepBlock):
                 dims, channels, self.out_channels, 3, padding=1
             )
         else:
-            self.skip_connection = conv_nd(
-                dims, channels, self.out_channels, 1)
+            self.skip_connection = conv_nd(dims, channels, self.out_channels, 1)
 
     def forward(self, x, emb):
         """
@@ -240,6 +229,8 @@ class ResBlock(TimestepBlock):
             h = h + emb_out
             h = self.out_layers(h)
         return self.skip_connection(x) + h
+
+
 class AttentionBlock(nn.Module):
     """
     An attention block that allows spatial positions to attend to each other.
@@ -285,6 +276,8 @@ class AttentionBlock(nn.Module):
         h = self.attention(qkv)
         h = self.proj_out(h)
         return (x + h).reshape(b, c, *spatial)
+
+
 def count_flops_attn(model, _x, y):
     """
     A counter for the `thop` package to count the operations in an
@@ -301,8 +294,10 @@ def count_flops_attn(model, _x, y):
     # We perform two matmuls with the same number of ops.
     # The first computes the weight matrix, the second computes
     # the combination of the value vectors.
-    matmul_ops = 2 * b * (num_spatial ** 2) * c
+    matmul_ops = 2 * b * (num_spatial**2) * c
     model.total_ops += th.DoubleTensor([matmul_ops])
+
+
 class QKVAttention(nn.Module):
     """
     A module which performs QKV attention and splits in a different order.
@@ -336,6 +331,7 @@ class QKVAttention(nn.Module):
     @staticmethod
     def count_flops(model, _x, y):
         return count_flops_attn(model, _x, y)
+
 
 class Diff(nn.Module):
     """
@@ -375,19 +371,19 @@ class Diff(nn.Module):
         resblock_updown=False,
         diffusion_steps=1000,
         num_heads=4,
-        num_head_channels=-1
+        num_head_channels=-1,
     ):
         super().__init__()
 
         self.image_size = image_size
-                # Channel configuration
+        # Channel configuration
         if channels == "H" or channels == "E":
             in_channels = 1
-            out_channels = 2 #double because LEARNED 
+            out_channels = 2  # double because LEARNED
 
         elif channels == "HE":
             in_channels = 2
-            out_channels = 4 #double because LEARNED 
+            out_channels = 4  # double because LEARNED
 
         else:
             raise ValueError(
@@ -396,7 +392,7 @@ class Diff(nn.Module):
             )
         self.model_channels = model_channels
         self.in_channels = in_channels
-        self.out_channels= out_channels
+        self.out_channels = out_channels
         self.num_res_blocks = num_res_blocks
         self.dropout = dropout
         self.channel_mult = channel_mult
@@ -413,8 +409,7 @@ class Diff(nn.Module):
         )
         ch = input_ch = int(channel_mult[0] * model_channels)
         self.input_blocks = nn.ModuleList(
-            [TimestepEmbedSequential(
-                conv_nd(dims, in_channels, ch, 3, padding=1))]
+            [TimestepEmbedSequential(conv_nd(dims, in_channels, ch, 3, padding=1))]
         )
         self._feature_size = ch
         input_block_chans = [ch]
@@ -470,14 +465,12 @@ class Diff(nn.Module):
                 use_checkpoint=use_checkpoint,
                 use_scale_shift_norm=use_scale_shift_norm,
             ),
-
             AttentionBlock(
                 ch,
                 use_checkpoint=use_checkpoint,
                 num_heads=num_heads,
                 num_head_channels=num_head_channels,
             ),
-
             ResBlock(
                 ch,
                 time_embed_dim,
@@ -558,31 +551,30 @@ class Diff(nn.Module):
         :return: an [N x C x ...] Tensor of outputs.
         """
         if timesteps[0].item() > self.diffusion_steps:
-            raise RuntimeError("timesteps larger than diffusion steps.",
-                               timesteps[0].item(), self.diffusion_steps)
-
+            raise RuntimeError(
+                "timesteps larger than diffusion steps.",
+                timesteps[0].item(),
+                self.diffusion_steps,
+            )
 
         hs = []
-        emb = self.time_embed(timestep_embedding(
-            timesteps, self.model_channels))
-
+        emb = self.time_embed(timestep_embedding(timesteps, self.model_channels))
 
         h = x
-        #print("\n=== INPUT ===", h.shape)
+        # print("\n=== INPUT ===", h.shape)
         for i, module in enumerate(self.input_blocks):
             h = module(h, emb)
-            #print(f"[input_block {i}] -> {h.shape}")
+            # print(f"[input_block {i}] -> {h.shape}")
             hs.append(h)
         h = self.middle_block(h, emb)
-        #print("=== MIDDLE ===", h.shape)
+        # print("=== MIDDLE ===", h.shape)
         for i, module in enumerate(self.output_blocks):
             skip = hs.pop()
             h = th.cat([h, skip], dim=1)
-            #print(f"[skip {i}] skip={skip.shape} cat-> {h.shape}")
+            # print(f"[skip {i}] skip={skip.shape} cat-> {h.shape}")
             h = module(h, emb)
-            #print(f"[output_block {i}] -> {h.shape}")
+            # print(f"[output_block {i}] -> {h.shape}")
         h = h.type(x.dtype)
         out = self.out(h)
-        #print(f"final output size {out.shape}")
-        return out 
-
+        # print(f"final output size {out.shape}")
+        return out

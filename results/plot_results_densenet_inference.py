@@ -1,32 +1,31 @@
-import pandas as pd
-import matplotlib.pyplot as plt
 from pathlib import Path
-from matplotlib.ticker import FormatStrFormatter
+
+import matplotlib.pyplot as plt
+import pandas as pd
 from matplotlib.patches import Patch
+from matplotlib.ticker import FormatStrFormatter
 
 # ==========================================================
 # LOAD DATA
 # ==========================================================
-overlap=0
-df_interp_linear = pd.read_parquet(
-    f"results_interpolation_overlap_{overlap}.parquet"
-)
-df_interp = pd.read_parquet(
-    f"results_bspline_3d.parquet"
-)
+overlap = 0
+df_interp_linear = pd.read_parquet(f"results_interpolation_overlap_{overlap}.parquet")
+df_interp = pd.read_parquet(f"results_bspline_3d.parquet")
 
-df_local = pd.read_parquet(
-    f"results_model_local_val_500_overlap_{overlap}.parquet"
-)
+df_local = pd.read_parquet(f"results_model_local_val_500_overlap_{overlap}.parquet")
 
-df_global = pd.read_parquet(
-    f"results_model_global_overlap_{overlap}.parquet"
-)
+df_global = pd.read_parquet(f"results_model_global_overlap_{overlap}.parquet")
 
 metric_list = [
-    "psnr_h", "psnr_e", "psnr_mean",
-    "ssim_h", "ssim_e", "ssim_mean",
-    "hfen_h", "hfen_e", "hfen_mean"
+    "psnr_h",
+    "psnr_e",
+    "psnr_mean",
+    "ssim_h",
+    "ssim_e",
+    "ssim_mean",
+    "hfen_h",
+    "hfen_e",
+    "hfen_mean",
 ]
 
 
@@ -41,29 +40,27 @@ results_dir.mkdir(exist_ok=True)
 # ==========================================================
 # MATPLOTLIB + LATEX SETTINGS
 # ==========================================================
-plt.rcParams.update({
-    "text.usetex": True,
-    "font.family": "serif",
-    "font.serif": ["Palatino"],
-    "font.size": 10,
-    "axes.labelsize": 10,
-    "axes.titlesize": 11,
-    "xtick.labelsize": 9,
-    "ytick.labelsize": 9,
-    "legend.fontsize": 9,
-    "axes.linewidth": 0.8,
-    "xtick.major.width": 0.8,
-    "ytick.major.width": 0.8,
-})
+plt.rcParams.update(
+    {
+        "text.usetex": True,
+        "font.family": "serif",
+        "font.serif": ["Palatino"],
+        "font.size": 10,
+        "axes.labelsize": 10,
+        "axes.titlesize": 11,
+        "xtick.labelsize": 9,
+        "ytick.labelsize": 9,
+        "legend.fontsize": 9,
+        "axes.linewidth": 0.8,
+        "xtick.major.width": 0.8,
+        "ytick.major.width": 0.8,
+    }
+)
 
 # ==========================================================
 # COLORS
 # ==========================================================
-colors = [
-    "#D3D3D3",  # Baseline
-    "#4E79A7",  # Local
-    "#2E8B57"   # Global
-]
+colors = ["#D3D3D3", "#4E79A7", "#2E8B57"]  # Baseline  # Local  # Global
 legend_handles = [
     Patch(facecolor=colors[0], edgecolor="black", label="Interpolation"),
     Patch(facecolor=colors[1], edgecolor="black", label="DenseUNet"),
@@ -76,38 +73,22 @@ legend_handles = [
 metrics = [
     ["psnr_h", "psnr_e", "psnr_mean"],
     ["ssim_h", "ssim_e", "ssim_mean"],
-    ["hfen_h", "hfen_e", "hfen_mean"]
+    ["hfen_h", "hfen_e", "hfen_mean"],
 ]
 
 row_titles = [
     r"3D PSNR (dB) $\uparrow$",
     r"3D SSIM (A.U.) $\uparrow$",
-    r"3D HFEN (A.U.) $\downarrow$"
+    r"3D HFEN (A.U.) $\downarrow$",
 ]
 
-col_titles = [
-    r"H",
-    r"E",
-    r"Mean"
-]
+col_titles = [r"H", r"E", r"Mean"]
 
 # ==========================================================
 # FIGURE
 # ==========================================================
-fig, axes = plt.subplots(
-    1,
-    3,
-    figsize=(5.75, 3.3),
-    constrained_layout=False
-)
-plt.subplots_adjust(
-    left=0.07,
-    right=1,
-    bottom=0.12,
-    top=1,
-    wspace=0.36,
-    hspace=0.5
-)
+fig, axes = plt.subplots(1, 3, figsize=(5.75, 3.3), constrained_layout=False)
+plt.subplots_adjust(left=0.07, right=1, bottom=0.12, top=1, wspace=0.36, hspace=0.5)
 # ==========================================================
 # Automatic y-limits per metric row
 # ==========================================================
@@ -130,12 +111,7 @@ for metric_row in metrics:
     # 5% padding
     margin = 0.05 * (ymax - ymin)
 
-    row_limits.append(
-        (
-            ymin - margin,
-            ymax + margin
-        )
-    )
+    row_limits.append((ymin - margin, ymax + margin))
 # ==========================================================
 # CREATE SUBPLOTS
 # ==========================================================
@@ -146,11 +122,13 @@ for i in range(3):
     data = []
 
     for metric_name in metrics[i]:
-        data.extend([
-            df_interp[metric_name],
-            df_local[metric_name],
-            df_global[metric_name],
-        ])
+        data.extend(
+            [
+                df_interp[metric_name],
+                df_local[metric_name],
+                df_global[metric_name],
+            ]
+        )
     # alternating background
     ax.axvspan(0.5, 3.5, color="#F5F5F5", zorder=0)
     ax.axvspan(3.5, 6.5, color="white", zorder=0)
@@ -159,42 +137,36 @@ for i in range(3):
     ax.set_axisbelow(True)
     bp = ax.boxplot(
         data,
-        positions=[1,2,3,4,5,6,7,8,9],
+        positions=[1, 2, 3, 4, 5, 6, 7, 8, 9],
         patch_artist=True,
         widths=0.6,
         showfliers=True,
-        medianprops=dict(color="black",linewidth=1.4),
+        medianprops=dict(color="black", linewidth=1.4),
         whiskerprops=dict(linewidth=1.0),
         capprops=dict(linewidth=1.0),
         boxprops=dict(linewidth=1.0),
         flierprops=dict(
-        marker='+',
-        markersize=3,
-        markerfacecolor='black',
-        markeredgecolor='black',
-        alpha=0.3
+            marker="+",
+            markersize=3,
+            markerfacecolor="black",
+            markeredgecolor="black",
+            alpha=0.3,
         ),
     )
 
     # box colors
     for k, patch in enumerate(bp["boxes"]):
         patch.set_facecolor(colors[k % 3])
-    ax.grid(
-        axis="y",
-        linestyle=":",
-        linewidth=0.5,
-        alpha=0.4
-    )
+    ax.grid(axis="y", linestyle=":", linewidth=0.5, alpha=0.4)
     ax.spines["top"].set_visible(False)
     ax.spines["right"].set_visible(False)
-    ax.set_xticks([2,5,8])
+    ax.set_xticks([2, 5, 8])
     ax.set_xticklabels(["H", "E", "Mean"])
     ax.set_ylim(row_limits[i])
     if "SSIM" in row_titles[i]:
-        ax.yaxis.set_major_formatter(FormatStrFormatter('%.2f'))
+        ax.yaxis.set_major_formatter(FormatStrFormatter("%.2f"))
 
-
-    ax.set_ylabel(row_titles[i],labelpad=2)
+    ax.set_ylabel(row_titles[i], labelpad=2)
 fig.legend(
     handles=legend_handles,
     loc="upper center",
@@ -210,7 +182,7 @@ fig.align_ylabels()
 methods = {
     "Interpolation": df_interp,
     "DenseUNet": df_local,
-    "DenseUNet+Global": df_global
+    "DenseUNet+Global": df_global,
 }
 
 print("\n================ MEDIAN VALUES ================\n")
@@ -231,7 +203,6 @@ for metric_group in metrics:
 
         median_table[metric] = medians
 
-
         # Improvements relative to interpolation
         baseline = medians["Interpolation"]
 
@@ -245,9 +216,7 @@ for metric_group in metrics:
             if "hfen" in metric:
                 improvement = baseline - medians[name]
 
-            print(
-                f"{name:20s}: {improvement:+.5f}"
-            )
+            print(f"{name:20s}: {improvement:+.5f}")
 
         print("--------------------------------------------")
 # ==========================================================
@@ -257,4 +226,3 @@ for metric_group in metrics:
 plt.savefig(
     image_dir / f"boxplots_overlap_{overlap}.pdf",
 )
-

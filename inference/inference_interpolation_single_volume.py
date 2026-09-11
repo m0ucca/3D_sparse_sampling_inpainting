@@ -1,4 +1,5 @@
 from pathlib import Path
+
 import h5py
 import numpy as np
 import SimpleITK as sitk
@@ -9,6 +10,7 @@ from skimage.metrics import structural_similarity as ssim
 # EVALUATION METRICS
 # =========================================================
 
+
 def compute_psnr(gt, pred):
     """Calculate Peak Signal-to-Noise Ratio (PSNR)."""
     mse = np.mean((gt - pred) ** 2)
@@ -17,10 +19,7 @@ def compute_psnr(gt, pred):
 
 def compute_ssim_3d(gt, pred):
     """Calculate mean 2D SSIM slice-by-slice along the Z-axis."""
-    scores = [
-        ssim(gt[z], pred[z], data_range=1.0)
-        for z in range(gt.shape[0])
-    ]
+    scores = [ssim(gt[z], pred[z], data_range=1.0) for z in range(gt.shape[0])]
     return float(np.mean(scores))
 
 
@@ -34,6 +33,7 @@ def compute_hfen_3d(gt, pred, sigma=1.5):
 # =========================================================
 # B-SPLINE INTERPOLATION
 # =========================================================
+
 
 def bspline_reconstruct(volume, step=5):
     """
@@ -75,6 +75,7 @@ def bspline_reconstruct(volume, step=5):
 # MAIN EVALUATION PIPELINE
 # =========================================================
 
+
 def process_single_volume(file_path, step=5):
     """
     Loads one volume file, reconstructs H & E channels, and computes metrics.
@@ -98,7 +99,9 @@ def process_single_volume(file_path, step=5):
     print("Reconstructing E channel...")
     e_pred = bspline_reconstruct(e_gt, step=step)
     print("load real gt")
-    with h5py.File("/media/rishabh/SSD_1/Data_Pathology_3D/subvolumes/test/full/c002_B_subvol_006.h5") as f:
+    with h5py.File(
+        "/media/rishabh/SSD_1/Data_Pathology_3D/subvolumes/test/full/c002_B_subvol_006.h5"
+    ) as f:
         h_gt = f["H"][:].astype(np.float32)
         e_gt = f["E"][:].astype(np.float32)
     # Compute metrics for H Channel

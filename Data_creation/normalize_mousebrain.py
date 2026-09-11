@@ -1,9 +1,10 @@
-import h5py
-import os
 import argparse
+import os
 from glob import glob
-import numpy as np
 from multiprocessing import Pool
+
+import h5py
+import numpy as np
 from tqdm import tqdm
 
 
@@ -14,10 +15,7 @@ def estimate_percentiles(dataset, n_samples=5000):
     z_max, y_max, x_max = dataset.shape
     patch_size = 128
 
-    samples = np.empty(
-        (n_samples, patch_size * patch_size),
-        dtype=np.float32
-    )
+    samples = np.empty((n_samples, patch_size * patch_size), dtype=np.float32)
 
     for i in tqdm(range(n_samples), desc="Estimating percentiles"):
 
@@ -25,11 +23,7 @@ def estimate_percentiles(dataset, n_samples=5000):
         y = rng.integers(0, y_max - patch_size + 1)
         x = rng.integers(0, x_max - patch_size + 1)
 
-        patch = dataset[
-            z,
-            y:y + patch_size,
-            x:x + patch_size
-        ]
+        patch = dataset[z, y : y + patch_size, x : x + patch_size]
 
         samples[i] = patch.reshape(-1)
 
@@ -74,10 +68,7 @@ def normalize_file(input_path, output_path, chunk_depth=32):
 
                 # IMPORTANT:
                 # explicitly materialize numpy array
-                block = np.array(
-                    src[z0:z1, :, :],
-                    dtype=np.float32
-                )
+                block = np.array(src[z0:z1, :, :], dtype=np.float32)
 
                 # normalize
                 np.clip(block, min_val, max_val, out=block)
@@ -129,17 +120,9 @@ def main():
 
     parser = argparse.ArgumentParser()
 
-    parser.add_argument(
-        "--data_folder",
-        type=str,
-        required=True
-    )
+    parser.add_argument("--data_folder", type=str, required=True)
 
-    parser.add_argument(
-        "--nproc",
-        type=int,
-        default=1
-    )
+    parser.add_argument("--nproc", type=int, default=1)
 
     args = parser.parse_args()
 
@@ -147,24 +130,15 @@ def main():
 
     for split in splits:
 
-        input_folder = os.path.join(
-            args.data_folder,
-            split,
-            "full"
-        )
+        input_folder = os.path.join(args.data_folder, split, "full")
 
         print(f"\nProcessing {split}")
 
-        volume_files = sorted(
-            glob(os.path.join(input_folder, "*.h5"))
-        )
+        volume_files = sorted(glob(os.path.join(input_folder, "*.h5")))
 
         # IMPORTANT:
         # skip already normalized files
-        volume_files = [
-            f for f in volume_files
-            if not f.endswith("_normalized.h5")
-        ]
+        volume_files = [f for f in volume_files if not f.endswith("_normalized.h5")]
 
         print(f"Found {len(volume_files)} volumes")
 

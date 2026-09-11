@@ -83,20 +83,23 @@ print("Saved to:")
 print(output_file)
 print("========================================")
 """
+
 import h5py
 import napari
 
-with h5py.File("/media/rishabh/SSD_1/XU2024/train/full/M243_MoE_6mos_5xFAD.h5", "r") as f:
+with h5py.File(
+    "/media/rishabh/SSD_1/XU2024/train/full/M243_MoE_6mos_5xFAD.h5", "r"
+) as f:
     dset = f["image"]
     print(dset.dtype)
     print("loading")
     z_size = dset.shape[0]
     z_mid = z_size // 2
-    data = dset[z_mid-32:z_mid+32]
+    data = dset[z_mid - 32 : z_mid + 32]
 
     print(data.shape)
     print(data.min(), data.max())
 
 viewer = napari.Viewer()
-viewer.add_image(data, name="xu2024", scale=(5.0,1.1152,1.152))
+viewer.add_image(data, name="xu2024", scale=(5.0, 1.1152, 1.152))
 napari.run()

@@ -1,21 +1,21 @@
 import argparse
+
 import h5py
+import napari
 import numpy as np
 import SimpleITK as sitk
-import napari
 from scipy.ndimage import gaussian_laplace
 from skimage.metrics import structural_similarity as ssim
+
 
 # ---------------------------------------------------------
 # Load HDF5 volume
 # ---------------------------------------------------------
 def load_volume(path):
-    with h5py.File(path,"r") as f:
+    with h5py.File(path, "r") as f:
 
         h = f["H"][:].astype(np.float32)
         e = f["E"][:].astype(np.float32)
-
-
 
     return h, e
 
@@ -53,9 +53,9 @@ def bspline_reconstruct(sparse_volume, target_shape, step=5):
     sparse_img.SetSpacing((1.0, 1.0, float(step)))
 
     target_size = [
-        target_shape[2],   # X
-        target_shape[1],   # Y
-        target_shape[0],   # Z
+        target_shape[2],  # X
+        target_shape[1],  # Y
+        target_shape[0],  # Z
     ]
 
     target_spacing = (
@@ -77,9 +77,6 @@ def bspline_reconstruct(sparse_volume, target_shape, step=5):
     )
 
     return sitk.GetArrayFromImage(reconstructed)
-
-
-
 
 
 # ---------------------------------------------------------
@@ -126,7 +123,7 @@ def main():
     reconstruction_h = np.clip(reconstruction_h, 0.0, 1.0)
     reconstruction_e = np.clip(reconstruction_e, 0.0, 1.0)
     print(reconstruction_h.shape)
-    #interpolation 
+    # interpolation
     print("Launching Napari...")
 
     viewer = napari.Viewer(ndisplay=2)
@@ -141,7 +138,7 @@ def main():
         colormap="blue",
         opacity=1,
         iso_threshold=0.2,
-        scale=voxel_size
+        scale=voxel_size,
     )
 
     viewer.add_image(
@@ -151,7 +148,7 @@ def main():
         colormap="pink",
         opacity=1,
         iso_threshold=0.2,
-        scale=voxel_size
+        scale=voxel_size,
     )
     napari.run()
 

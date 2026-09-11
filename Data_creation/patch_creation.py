@@ -35,19 +35,21 @@ Author:
 Usage:
     python patch_creation.py --data_folder <PATH_TO_VOLUMES>
 """
-import os
+import argparse
 import json
+import os
+from functools import partial
+from glob import glob
+from multiprocessing import Pool
+
 import h5py
 import numpy as np
-from glob import glob
 from tqdm import tqdm
-from multiprocessing import Pool
-import argparse
-from functools import partial
 
 # ------------------------
 # Functions
 # ------------------------
+
 
 def generate_patch_coordinates(volume_shape, patch_size, overlap):
     """
@@ -71,12 +73,13 @@ def generate_patch_coordinates(volume_shape, patch_size, overlap):
     coords = [[z, y, x] for z in z_steps for y in y_steps for x in x_steps]
     return coords
 
+
 def process_volume(vol_file, patch_size, overlap):
     """
     Process a single H5 volume: generate patch coordinates and return list of patch dicts.
     """
     # Load volume from .h5
-    with h5py.File(vol_file, 'r') as f:
+    with h5py.File(vol_file, "r") as f:
         # Assume the first dataset in the file
         dataset_name = list(f.keys())[0]
         volume_shape = f[dataset_name].shape
@@ -89,37 +92,58 @@ def process_volume(vol_file, patch_size, overlap):
 
     # Create patch dictionaries
     patch_list = [
-    {
-        "volume_id": volume_id,
-        "file": vol_file,
-        "start_coord": c,
-        "patch_size": patch_size,
-        "overlap":overlap
-    }
-    for c in coords
-]
+        {
+            "volume_id": volume_id,
+            "file": vol_file,
+            "start_coord": c,
+            "patch_size": patch_size,
+            "overlap": overlap,
+        }
+        for c in coords
+    ]
 
     return patch_list, len(coords)
+
 
 # ------------------------
 # Main script
 # ------------------------
 def main():
-    parser = argparse.ArgumentParser(description="Generate 3D patch coordinates from H5 volumes.")
-    parser.add_argument("--data_folder", type=str, required=True, help="Folder containing .h5 volumes")
-    parser.add_argument("--patch_size", type=int, nargs=3, default=[128,128,128],
-                        help="Patch size as Z Y X (default: 128 128 128)")
-    parser.add_argument("--overlap", type=float, default=0.25, help="Overlap fraction (default: 0.25)")
-    parser.add_argument("--output", type=str, default=None,help="Output folder for JSON file (default: same as input folder)")
-    parser.add_argument("--nproc", type=int, default=20, help="Number of multiprocessing workers")
+    parser = argparse.ArgumentParser(
+        description="Generate 3D patch coordinates from H5 volumes."
+    )
+    parser.add_argument(
+        "--data_folder", type=str, required=True, help="Folder containing .h5 volumes"
+    )
+    parser.add_argument(
+        "--patch_size",
+        type=int,
+        nargs=3,
+        default=[128, 128, 128],
+        help="Patch size as Z Y X (default: 128 128 128)",
+    )
+    parser.add_argument(
+        "--overlap", type=float, default=0.25, help="Overlap fraction (default: 0.25)"
+    )
+    parser.add_argument(
+        "--output",
+        type=str,
+        default=None,
+        help="Output folder for JSON file (default: same as input folder)",
+    )
+    parser.add_argument(
+        "--nproc", type=int, default=20, help="Number of multiprocessing workers"
+    )
     args = parser.parse_args()
-    #default use input folder as output
+    # default use input folder as output
     if args.output is None:
         args.output = args.data_folder
     # Ensure output folder exists
     os.makedirs(args.output, exist_ok=True)
     folder_name = os.path.basename(os.path.dirname(os.path.normpath(args.data_folder)))
-    output_file = os.path.join(args.data_folder,f"patch_coordinates_{os.path.basename(args.data_folder)}.json")
+    output_file = os.path.join(
+        args.data_folder, f"patch_coordinates_{os.path.basename(args.data_folder)}.json"
+    )
 
     # Find all .h5 files
     full_folder = os.path.join(args.data_folder, "full")
@@ -132,10 +156,16 @@ def main():
     # Multiprocessing pool
     with Pool(processes=args.nproc) as pool:
         # tqdm for progress bar
-        process_func = partial(process_volume, patch_size=args.patch_size, overlap=args.overlap)
-        results = list(tqdm(pool.imap(process_func, volume_files),
-                            total=len(volume_files),
-                            desc="Processing Volumes"))
+        process_func = partial(
+            process_volume, patch_size=args.patch_size, overlap=args.overlap
+        )
+        results = list(
+            tqdm(
+                pool.imap(process_func, volume_files),
+                total=len(volume_files),
+                desc="Processing Volumes",
+            )
+        )
 
     # Combine results
     for patch_list, count in results:
@@ -149,9 +179,10 @@ def main():
     print(f"Generated {total_patches} patches from {len(volume_files)} volumes.")
     print(f"Patch coordinates saved to '{output_file}'.")
 
+
 if __name__ == "__main__":
     main()
 
-#python patch_creation.py --data_folder "/media/rishabh/8750e5f0-bb20-4166-a89f-b35438027078/Data_Pathology_3D/subvolumes/train"
-#python patch_creation.py --data_folder "/media/rishabh/8750e5f0-bb20-4166-a89f-b35438027078/Data_Pathology_3D/subvolumes/train" --patch_size [64,64,64]
-#python patch_creation.py --data_folder "/media/rishabh/SSD_1/Data_Pathology_3D/subvolumes/test" --overlap 0.1
+# python patch_creation.py --data_folder "/media/rishabh/8750e5f0-bb20-4166-a89f-b35438027078/Data_Pathology_3D/subvolumes/train"
+# python patch_creation.py --data_folder "/media/rishabh/8750e5f0-bb20-4166-a89f-b35438027078/Data_Pathology_3D/subvolumes/train" --patch_size [64,64,64]
+# python patch_creation.py --data_folder "/media/rishabh/SSD_1/Data_Pathology_3D/subvolumes/test" --overlap 0.1

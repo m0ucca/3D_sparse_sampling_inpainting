@@ -1,22 +1,22 @@
-#load input "inputoaltion" and gloabl volume with path and geos trough modelv and gives out reconsctructed voluem and cacluates variables with tag in he safed file. 
-import torch
-import numpy as np
+# load input "inputoaltion" and gloabl volume with path and geos trough modelv and gives out reconsctructed voluem and cacluates variables with tag in he safed file.
 import argparse
-import h5py
 import json
-from pathlib import Path
-import re
-import napari
-import sys
 import os
+import re
+import sys
+from pathlib import Path
+
+import h5py
+import napari
+import numpy as np
+import torch
 
 sys.path.append(os.path.abspath(".."))
-from src.model_densenet import DenseNet
-from src.model_densenet import DenseNet_with_global
-from tqdm import tqdm
-from skimage.metrics import structural_similarity as ssim
 from scipy.ndimage import gaussian_laplace
+from skimage.metrics import structural_similarity as ssim
+from tqdm import tqdm
 
+from src.model_densenet import DenseNet, DenseNet_with_global
 
 # =========================================================
 # CONFIG
@@ -27,8 +27,8 @@ model_config = {
     "num_dense_blocks": 5,
     "num_layers_per_block": 5,
     "number_of_channels": 10,
-    "channels": "HE",   # supports H, E, HE
-    "n_heads": 4
+    "channels": "HE",  # supports H, E, HE
+    "n_heads": 4,
 }
 
 
@@ -50,11 +50,10 @@ def gaussian_3d(dz, dy, dx):
     gy = gaussian_1d(dy)
     gx = gaussian_1d(dx)
 
-    return (
-        gz[:, None, None] *
-        gy[None, :, None] *
-        gx[None, None, :]
-    ).astype(np.float32)
+    return (gz[:, None, None] * gy[None, :, None] * gx[None, None, :]).astype(
+        np.float32
+    )
+
 
 # =========================================================
 # METRICS
@@ -64,7 +63,7 @@ def psnr(gt, pred, max_val=None):
     mse = np.mean((gt - pred) ** 2)
     if max_val is None:
         max_val = gt.max()
-    return 10 * np.log10((max_val ** 2) / (mse + 1e-8))
+    return 10 * np.log10((max_val**2) / (mse + 1e-8))
 
 
 def ssim_3d(gt, pred):
@@ -75,9 +74,7 @@ def ssim_3d(gt, pred):
         gt_z = gt[z]
         pr_z = pred[z]
 
-        scores.append(
-            ssim(gt_z, pr_z, data_range=1)
-        )
+        scores.append(ssim(gt_z, pr_z, data_range=1))
 
     return float(np.mean(scores))
 
@@ -88,10 +85,12 @@ def hfen_3d(gt, pred, sigma=1.5):
     pr_log = gaussian_laplace(pred, sigma=sigma)
 
     return np.linalg.norm(gt_log - pr_log) / (np.linalg.norm(gt_log) + 1e-8)
+
+
 # =========================================================
 # MODEL INFERENCE
 # =========================================================
-def run_model(model, patch,g_vol):
+def run_model(model, patch, g_vol):
     """
     Runs inference for a single patch.
     """
@@ -117,20 +116,28 @@ def main():
 
     parser = argparse.ArgumentParser()
 
-    parser.add_argument("--model_path_local",
-                        default="/home/rishabh/Desktop/3D_sparse_sampling_inpainting/densenet_exps_new/best_model.pth")
-    parser.add_argument("--model_path_global",
-                        default="/home/rishabh/Desktop/3D_sparse_sampling_inpainting/densenet_with_global_exps_new/best_model.pth")
+    parser.add_argument(
+        "--model_path_local",
+        default="/home/rishabh/Desktop/3D_sparse_sampling_inpainting/densenet_exps_new/best_model.pth",
+    )
+    parser.add_argument(
+        "--model_path_global",
+        default="/home/rishabh/Desktop/3D_sparse_sampling_inpainting/densenet_with_global_exps_new/best_model.pth",
+    )
 
-    parser.add_argument("--volume",
-                        default="/home/rishabh/Desktop/future_work_data/xxx.h5")
-    parser.add_argument("--coords_path",
-                        default="/media/rishabh/SSD_1/Data_Pathology_3D/subvolumes/test/patch_coordinates_test_128_overlap_10.json")
-    parser.add_argument("--downsampled_path",default="/media/rishabh/home/Desktop/future_work_data/xxx.h5")
-    parser.add_argument("--tag",type=str, required=True)
-    parser.add_argument("--sparse",action="store_true")
-
-
+    parser.add_argument(
+        "--volume", default="/home/rishabh/Desktop/future_work_data/xxx.h5"
+    )
+    parser.add_argument(
+        "--coords_path",
+        default="/media/rishabh/SSD_1/Data_Pathology_3D/subvolumes/test/patch_coordinates_test_128_overlap_10.json",
+    )
+    parser.add_argument(
+        "--downsampled_path",
+        default="/media/rishabh/home/Desktop/future_work_data/xxx.h5",
+    )
+    parser.add_argument("--tag", type=str, required=True)
+    parser.add_argument("--sparse", action="store_true")
 
     args = parser.parse_args()
 
@@ -160,7 +167,7 @@ def main():
 
     with h5py.File(full_path, "r") as f_gt:
         if model_config["channels"] == "H":
-            gt = f_gt["H"][:]   # shape: (Z, Y, X)
+            gt = f_gt["H"][:]  # shape: (Z, Y, X)
 
         elif model_config["channels"] == "E":
             gt = f_gt["E"][:]
@@ -199,18 +206,17 @@ def main():
     if len(meta) == 0:
         raise ValueError(f"No patches found for volume {volume_id}")
 
-
     # =====================================================
     # LOAD MODELS
     # =====================================================
     print("Loading model...")
 
     model_global = DenseNet_with_global(
-    num_dense_blocks=model_config["num_dense_blocks"],
-    num_layers_per_block=model_config["num_layers_per_block"],
-    channels=model_config["channels"],
-    number_of_channels=model_config["number_of_channels"],
-    n_heads=model_config["n_heads"]
+        num_dense_blocks=model_config["num_dense_blocks"],
+        num_layers_per_block=model_config["num_layers_per_block"],
+        channels=model_config["channels"],
+        number_of_channels=model_config["number_of_channels"],
+        n_heads=model_config["n_heads"],
     ).to(device)
 
     model_local = DenseNet(
@@ -218,9 +224,9 @@ def main():
         num_layers_per_block=model_config["num_layers_per_block"],
         channels=model_config["channels"],
         number_of_channels=model_config["number_of_channels"],
-        n_heads=model_config["n_heads"]
-        ).to(device)    
-    
+        n_heads=model_config["n_heads"],
+    ).to(device)
+
     ckpt_global = torch.load(args.model_path_global, map_location=device)
     model_global.load_state_dict(ckpt_global["ema_model"])
     model_global.eval()
@@ -230,39 +236,29 @@ def main():
     model_local.eval()
 
     # =====================================================
-    # LOAD DOWNSAMPLED GLOBAL VOLUME 
+    # LOAD DOWNSAMPLED GLOBAL VOLUME
     # =====================================================
     with h5py.File(global_path, "r", swmr=True, libver="latest") as f:
 
         if model_config["channels"] == "H":
             h = f["H"][:]
-            confidence = f["confidence"][:]   
+            confidence = f["confidence"][:]
 
-            g_vol = np.stack(
-                [h, confidence],
-                axis=0
-            )
+            g_vol = np.stack([h, confidence], axis=0)
         elif model_config["channels"] == "E":
             e = f["E"][:]
-            confidence = f["confidence"][:]   
+            confidence = f["confidence"][:]
 
-            g_vol = np.stack(
-                [e, confidence],
-                axis=0
-            )
+            g_vol = np.stack([e, confidence], axis=0)
         elif model_config["channels"] == "HE":
 
             h = f["H"][:]
             e = f["E"][:]
 
-            confidence = f["confidence"][:]   
+            confidence = f["confidence"][:]
 
-            g_vol = np.stack(
-                [h, e, confidence],
-                axis=0
-            )
+            g_vol = np.stack([h, e, confidence], axis=0)
         g_vol = torch.from_numpy(g_vol.astype(np.float32)).unsqueeze(0).to(device)
-
 
     # =====================================================
     # DETERMINE FULL VOLUME SIZE
@@ -274,7 +270,6 @@ def main():
     channels = model_config["channels"]
     out_ch = 2 if channels == "HE" else 1
 
-
     # =====================================================
     # ALLOCATION
     # =====================================================
@@ -282,7 +277,6 @@ def main():
     weight_global = np.zeros((1, max_z, max_y, max_x), dtype=np.float32)
     recon_local = np.zeros((out_ch, max_z, max_y, max_x), dtype=np.float32)
     weight_local = np.zeros((1, max_z, max_y, max_x), dtype=np.float32)
-
 
     # =====================================================
     # RECONSTRUCTION LOOP
@@ -298,21 +292,20 @@ def main():
     else:
         w_exp = w[None, ...]
 
-    for item in tqdm(meta,total=len(meta), desc="Reconstructing volume", unit="patch"):
+    for item in tqdm(meta, total=len(meta), desc="Reconstructing volume", unit="patch"):
 
         z, y, x = item["start_coord"]
         dz, dy, dx = item["patch_size"]
 
-        patch = input[:, z:z+dz, y:y+dy, x:x+dx]
+        patch = input[:, z : z + dz, y : y + dy, x : x + dx]
         pred_local = run_model(model_local, patch, None)
         pred_global = run_model(model_global, patch, g_vol)
 
-        recon_global[:, z:z+dz, y:y+dy, x:x+dx] += pred_global * w_exp
-        recon_local[:, z:z+dz, y:y+dy, x:x+dx] += pred_local * w_exp
+        recon_global[:, z : z + dz, y : y + dy, x : x + dx] += pred_global * w_exp
+        recon_local[:, z : z + dz, y : y + dy, x : x + dx] += pred_local * w_exp
 
-        weight_global[:, z:z+dz, y:y+dy, x:x+dx] += w       
-        weight_local[:, z:z+dz, y:y+dy, x:x+dx] += w
-
+        weight_global[:, z : z + dz, y : y + dy, x : x + dx] += w
+        weight_local[:, z : z + dz, y : y + dy, x : x + dx] += w
 
     # =====================================================
     # NORMALIZATION
@@ -353,9 +346,15 @@ def main():
         print("SSIM:", ssim_mean)
         print("HFEN:", hfen_mean)
         return {
-            "H_PSNR": float(psnr_h), "H_SSIM": float(ssim_h), "H_HFEN": float(hfen_h),
-            "E_PSNR": float(psnr_e), "E_SSIM": float(ssim_e), "E_HFEN": float(hfen_e),
-            "MEAN_PSNR": float(psnr_mean), "MEAN_SSIM": float(ssim_mean), "MEAN_HFEN": float(hfen_mean)
+            "H_PSNR": float(psnr_h),
+            "H_SSIM": float(ssim_h),
+            "H_HFEN": float(hfen_h),
+            "E_PSNR": float(psnr_e),
+            "E_SSIM": float(ssim_e),
+            "E_HFEN": float(hfen_e),
+            "MEAN_PSNR": float(psnr_mean),
+            "MEAN_SSIM": float(ssim_mean),
+            "MEAN_HFEN": float(hfen_mean),
         }
 
     metrics_local = eval_all("LOCAL", recon_local)
@@ -365,16 +364,16 @@ def main():
     output_dir = volume_path.parent
 
     metrics_filename = output_dir / f"metrics_{volume_id}_{safe_tag}.json"
-    
+
     final_metrics_dict = {
         "volume_id": volume_id,
         "tag": args.tag,
         "is_sparse": args.sparse,
         "INPUT": metrics_input,
         "LOCAL_MODEL": metrics_local,
-        "GLOBAL_MODEL": metrics_global
+        "GLOBAL_MODEL": metrics_global,
     }
-    
+
     with open(metrics_filename, "w") as f_json:
         json.dump(final_metrics_dict, f_json, indent=4)
     print(f"\n[+] Metrics safed under: {metrics_filename}")
@@ -389,15 +388,11 @@ def main():
     viewer.scale_bar.visible = True
     viewer.scale_bar.unit = "µm"
     if args.sparse:
-        input_voxel_size = (
-            voxel_size[0] * 4,
-            voxel_size[1],
-            voxel_size[2]
-        )
+        input_voxel_size = (voxel_size[0] * 4, voxel_size[1], voxel_size[2])
     else:
         input_voxel_size = voxel_size
 
-    # HE 
+    # HE
     if model_config["channels"] == "HE":
         viewer.add_image(
             gt[0],
@@ -406,7 +401,7 @@ def main():
             colormap="blue",
             opacity=1,
             iso_threshold=0.2,
-            scale=voxel_size
+            scale=voxel_size,
         )
 
         viewer.add_image(
@@ -416,9 +411,9 @@ def main():
             colormap="pink",
             opacity=1,
             iso_threshold=0.2,
-            scale=voxel_size
+            scale=voxel_size,
         )
-        #inputolation 
+        # inputolation
         viewer.add_image(
             input[0],
             name="Input H",
@@ -426,7 +421,7 @@ def main():
             colormap="blue",
             opacity=1,
             iso_threshold=0.2,
-            scale=input_voxel_size
+            scale=input_voxel_size,
         )
 
         viewer.add_image(
@@ -436,7 +431,7 @@ def main():
             colormap="pink",
             opacity=1,
             iso_threshold=0.2,
-            scale=input_voxel_size
+            scale=input_voxel_size,
         )
         # PREDICTION LOCAL
         viewer.add_image(
@@ -446,7 +441,7 @@ def main():
             colormap="blue",
             opacity=1,
             iso_threshold=0.2,
-            scale=voxel_size
+            scale=voxel_size,
         )
 
         viewer.add_image(
@@ -456,7 +451,7 @@ def main():
             colormap="pink",
             opacity=1,
             iso_threshold=0.2,
-            scale=voxel_size
+            scale=voxel_size,
         )
         # PREDICTION GLOBAL
         viewer.add_image(
@@ -466,7 +461,7 @@ def main():
             colormap="blue",
             opacity=1,
             iso_threshold=0.2,
-            scale=voxel_size
+            scale=voxel_size,
         )
 
         viewer.add_image(
@@ -476,7 +471,7 @@ def main():
             colormap="pink",
             opacity=1,
             iso_threshold=0.2,
-            scale=voxel_size
+            scale=voxel_size,
         )
     elif model_config["channels"] == "H":
         viewer.add_image(
@@ -486,7 +481,7 @@ def main():
             colormap="blue",
             opacity=1,
             iso_threshold=0.2,
-            scale=voxel_size
+            scale=voxel_size,
         )
         viewer.add_image(
             input,
@@ -495,7 +490,7 @@ def main():
             colormap="blue",
             opacity=1,
             iso_threshold=0.2,
-            scale=input_voxel_size
+            scale=input_voxel_size,
         )
         viewer.add_image(
             recon_local[0],
@@ -504,7 +499,7 @@ def main():
             colormap="blue",
             opacity=1,
             iso_threshold=0.2,
-            scale=voxel_size
+            scale=voxel_size,
         )
         viewer.add_image(
             recon_global[0],
@@ -513,7 +508,7 @@ def main():
             colormap="blue",
             opacity=1,
             iso_threshold=0.2,
-            scale=voxel_size
+            scale=voxel_size,
         )
     elif model_config["channels"] == "E":
         viewer.add_image(
@@ -523,7 +518,7 @@ def main():
             colormap="pink",
             opacity=1,
             iso_threshold=0.2,
-            scale=voxel_size
+            scale=voxel_size,
         )
         viewer.add_image(
             input,
@@ -532,7 +527,7 @@ def main():
             colormap="pink",
             opacity=1,
             iso_threshold=0.2,
-            scale=input_voxel_size
+            scale=input_voxel_size,
         )
         viewer.add_image(
             recon_local[0],
@@ -541,7 +536,7 @@ def main():
             colormap="pink",
             opacity=1,
             iso_threshold=0.2,
-            scale=voxel_size
+            scale=voxel_size,
         )
         viewer.add_image(
             recon_global[0],
@@ -550,8 +545,8 @@ def main():
             colormap="pink",
             opacity=1,
             iso_threshold=0.2,
-            scale=voxel_size
-        )        
+            scale=voxel_size,
+        )
     else:
         raise ValueError("Invalid channel config")
 
@@ -561,10 +556,10 @@ def main():
 if __name__ == "__main__":
     main()
 
-#python future_work_inference.py --volume "/home/rishabh/Desktop/future_work_data/only_downsampled_z/c002_B_subvol_006_simulation_results_upscaled.h5" --downsampled_path "/home/rishabh/Desktop/future_work_data/only_downsampled_z/c002_B_subvol_006_simulation_results_downsampled.h5" --tag "only downsampled" 
+# python future_work_inference.py --volume "/home/rishabh/Desktop/future_work_data/only_downsampled_z/c002_B_subvol_006_simulation_results_upscaled.h5" --downsampled_path "/home/rishabh/Desktop/future_work_data/only_downsampled_z/c002_B_subvol_006_simulation_results_downsampled.h5" --tag "only downsampled"
 
-#python future_work_inference.py --volume "/home/rishabh/Desktop/future_work_data/only_degradation/c002_B_subvol_006_simulation_results_no_sparse.h5" --downsampled_path "/home/rishabh/Desktop/future_work_data/only_degradation/c002_B_subvol_006_simulation_results_no_sparse_downsampled.h5" --tag "only degradation" 
-#python future_work_inference.py --volume "/home/rishabh/Desktop/future_work_data/only_degradation_inpainting/c002_B_subvol_006_simulation_results_no_sparse_sparse_interpolated.h5" --downsampled_path "/home/rishabh/Desktop/future_work_data/only_degradation_inpainting/c002_B_subvol_006_simulation_results_no_sparse_sparse_downsampled.h5" --tag "only degradation inpainting" 
+# python future_work_inference.py --volume "/home/rishabh/Desktop/future_work_data/only_degradation/c002_B_subvol_006_simulation_results_no_sparse.h5" --downsampled_path "/home/rishabh/Desktop/future_work_data/only_degradation/c002_B_subvol_006_simulation_results_no_sparse_downsampled.h5" --tag "only degradation"
+# python future_work_inference.py --volume "/home/rishabh/Desktop/future_work_data/only_degradation_inpainting/c002_B_subvol_006_simulation_results_no_sparse_sparse_interpolated.h5" --downsampled_path "/home/rishabh/Desktop/future_work_data/only_degradation_inpainting/c002_B_subvol_006_simulation_results_no_sparse_sparse_downsampled.h5" --tag "only degradation inpainting"
 
-#python future_work_inference.py --volume "/home/rishabh/Desktop/future_work_data/degradation_and_downsampled/c002_B_subvol_006_simulation_results_sparse_upscaled.h5" --downsampled_path "/home/rishabh/Desktop/future_work_data/degradation_and_downsampled/c002_B_subvol_006_simulation_results_sparse_downsampled.h5" --tag "degradation_and_downsampling" 
-#python future_work_inference.py --model_path_global "/home/rishabh/Desktop/3D_sparse_sampling_inpainting/densenet_with_global_anti_degradation/best_model.pth" --volume "/home/rishabh/Desktop/future_work_data/only_degradation/c002_B_subvol_006_simulation_results_no_sparse.h5" --downsampled_path "/home/rishabh/Desktop/future_work_data/only_degradation/c002_B_subvol_006_simulation_results_no_sparse_downsampled.h5" --tag "only degradation trained" 
+# python future_work_inference.py --volume "/home/rishabh/Desktop/future_work_data/degradation_and_downsampled/c002_B_subvol_006_simulation_results_sparse_upscaled.h5" --downsampled_path "/home/rishabh/Desktop/future_work_data/degradation_and_downsampled/c002_B_subvol_006_simulation_results_sparse_downsampled.h5" --tag "degradation_and_downsampling"
+# python future_work_inference.py --model_path_global "/home/rishabh/Desktop/3D_sparse_sampling_inpainting/densenet_with_global_anti_degradation/best_model.pth" --volume "/home/rishabh/Desktop/future_work_data/only_degradation/c002_B_subvol_006_simulation_results_no_sparse.h5" --downsampled_path "/home/rishabh/Desktop/future_work_data/only_degradation/c002_B_subvol_006_simulation_results_no_sparse_downsampled.h5" --tag "only degradation trained"

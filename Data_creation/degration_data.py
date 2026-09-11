@@ -1,19 +1,23 @@
 # -*- coding: utf-8 -*-
-from __future__ import print_function, unicode_literals, absolute_import, division
-from six.moves import range, zip, map, reduce, filter
-from six import string_types
+from __future__ import (absolute_import, division, print_function,
+                        unicode_literals)
 
-import numpy as np
-from collections import namedtuple
-import sys, os, warnings
-import h5py 
-import matplotlib.pyplot as plt
-from care.utils import _raise, axes_check_and_normalize, axes_dict, move_image_axes
 import argparse
+import os
+import sys
+import warnings
+from collections import namedtuple
+
+import h5py
+import matplotlib.pyplot as plt
+import numpy as np
+from care.utils import (_raise, axes_check_and_normalize, axes_dict,
+                        move_image_axes)
+from six import string_types
+from six.moves import filter, map, range, reduce, zip
 
 
-
-class Transform(namedtuple('Transform',('name','generator','size'))):
+class Transform(namedtuple("Transform", ("name", "generator", "size"))):
     """Extension of :func:`collections.namedtuple` with three fields: `name`, `generator`, and `size`.
 
     Parameters
@@ -38,10 +42,12 @@ class Transform(namedtuple('Transform',('name','generator','size'))):
         Transform
             Identity transformation that passes every input through unchanged.
         """
+
         def _gen(inputs):
             for d in inputs:
                 yield d
-        return Transform('Identity', _gen, 1)
+
+        return Transform("Identity", _gen, 1)
 
     # def flip(axis):
     #     """TODO"""
@@ -53,19 +59,18 @@ class Transform(namedtuple('Transform',('name','generator','size'))):
     #     return Transform('Flip (axis=%d)'%axis, _gen, 2)
 
 
-
 def anisotropic_distortions(
-        subsample,
-        psf,
-        psf_axes       = None,
-        poisson_noise  = False,
-        gauss_sigma    = 0,
-        subsample_axis = 'Z',
-        yield_target   = 'source',
-        crop_threshold = 0.2,
-        min_val=None,
-        max_val=None,
-    ):
+    subsample,
+    psf,
+    psf_axes=None,
+    poisson_noise=False,
+    gauss_sigma=0,
+    subsample_axis="Z",
+    yield_target="source",
+    crop_threshold=0.2,
+    min_val=None,
+    max_val=None,
+):
     """Simulate anisotropic distortions.
 
     Modify the first image (obtained from input generator) along one axis to mimic the
@@ -123,21 +128,23 @@ def anisotropic_distortions(
     """
     zoom_order = 1
 
-    (np.isscalar(subsample) and subsample >= 1) or _raise(ValueError('subsample must be >= 1'))
+    (np.isscalar(subsample) and subsample >= 1) or _raise(
+        ValueError("subsample must be >= 1")
+    )
     _subsample = subsample
 
     subsample_axis = axes_check_and_normalize(subsample_axis)
-    len(subsample_axis)==1 or _raise(ValueError())
+    len(subsample_axis) == 1 or _raise(ValueError())
 
-    psf is None or isinstance(psf,np.ndarray) or _raise(ValueError())
+    psf is None or isinstance(psf, np.ndarray) or _raise(ValueError())
     if psf_axes is not None:
         psf_axes = axes_check_and_normalize(psf_axes)
 
     0 < crop_threshold < 1 or _raise(ValueError())
 
-    yield_target in ('source','target') or _raise(ValueError())
+    yield_target in ("source", "target") or _raise(ValueError())
 
-    if psf is None and yield_target == 'source':
+    if psf is None and yield_target == "source":
         warnings.warn(
             "It is strongly recommended to use an appropriate PSF to "
             "mimic the optical effects of the microscope. "
@@ -146,86 +153,87 @@ def anisotropic_distortions(
             "can sometimes lead to unwanted artifacts in the reconstructed images."
         )
 
-
     def _make_normalize_data(axes_in):
         """Move X to front of image."""
-        axes_in  = axes_check_and_normalize(axes_in)
+        axes_in = axes_check_and_normalize(axes_in)
         axes_out = subsample_axis
         # (a in axes_in for a in 'XY') or _raise(ValueError('X and/or Y axis missing.'))
         # add axis in axes_in to axes_out (if it doesn't exist there)
-        axes_out += ''.join(a for a in axes_in if a not in axes_out)
+        axes_out += "".join(a for a in axes_in if a not in axes_out)
 
-        def _normalize_data(data,undo=False):
+        def _normalize_data(data, undo=False):
             if undo:
                 return move_image_axes(data, axes_out, axes_in)
             else:
                 return move_image_axes(data, axes_in, axes_out)
+
         return _normalize_data
 
-
-    def _scale_down_up(data,subsample):
+    def _scale_down_up(data, subsample):
         from scipy.ndimage import zoom
+
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", UserWarning)
             factor = np.ones(data.ndim)
             factor[0] = subsample
-            return zoom(zoom(data, 1/factor, order=0),
-                                     factor, order=zoom_order)
+            return zoom(zoom(data, 1 / factor, order=0), factor, order=zoom_order)
 
-
-    def _adjust_subsample(d,s,c):
+    def _adjust_subsample(d, s, c):
         """length d, subsample s, tolerated crop loss fraction c"""
         from fractions import Fraction
 
-        def crop_size(n_digits,frac):
-            _s = round(s,n_digits)
+        def crop_size(n_digits, frac):
+            _s = round(s, n_digits)
             _div = frac.denominator
-            s_multiple_max = np.floor(d/_s)
-            s_multiple = (s_multiple_max//_div)*_div
+            s_multiple_max = np.floor(d / _s)
+            s_multiple = (s_multiple_max // _div) * _div
             # print(n_digits, _s,_div,s_multiple)
             size = s_multiple * _s
-            assert np.allclose(size,round(size))
+            assert np.allclose(size, round(size))
             return size
 
-        def decimals(v,n_digits=None):
+        def decimals(v, n_digits=None):
             if n_digits is not None:
-                v = round(v,n_digits)
+                v = round(v, n_digits)
             s = str(v)
-            assert '.' in s
-            decimals = s[1+s.find('.'):]
+            assert "." in s
+            decimals = s[1 + s.find(".") :]
             return int(decimals), len(decimals)
 
         s = float(s)
         dec, n_digits = decimals(s)
-        frac = Fraction(dec,10**n_digits)
+        frac = Fraction(dec, 10**n_digits)
         # a multiple of s that is also an integer number must be
         # divisible by the denominator of the fraction that represents the decimal points
 
         # round off decimals points if needed
-        while n_digits > 0 and (d-crop_size(n_digits,frac))/d > c:
+        while n_digits > 0 and (d - crop_size(n_digits, frac)) / d > c:
             n_digits -= 1
-            frac = Fraction(decimals(s,n_digits)[0], 10**n_digits)
+            frac = Fraction(decimals(s, n_digits)[0], 10**n_digits)
 
-        size = crop_size(n_digits,frac)
-        if size == 0 or (d-size)/d > c:
-            raise ValueError("subsample factor %g too large (crop_threshold=%g)" % (s,c))
+        size = crop_size(n_digits, frac)
+        if size == 0 or (d - size) / d > c:
+            raise ValueError(
+                "subsample factor %g too large (crop_threshold=%g)" % (s, c)
+            )
 
-        return round(s,n_digits), int(round(crop_size(n_digits,frac)))
+        return round(s, n_digits), int(round(crop_size(n_digits, frac)))
 
-
-    def _make_divisible_by_subsample(x,size):
+    def _make_divisible_by_subsample(x, size):
         def _split_slice(v):
-            return slice(None) if v==0 else slice(v//2,-(v-v//2))
+            return slice(None) if v == 0 else slice(v // 2, -(v - v // 2))
+
         slices = [slice(None) for _ in x.shape]
-        slices[0] = _split_slice(x.shape[0]-size)
+        slices[0] = _split_slice(x.shape[0] - size)
         return x[tuple(slices)]
 
-
     def _generator(inputs):
-        for img,y,axes,mask in inputs:
+        for img, y, axes, mask in inputs:
 
-            if yield_target == 'source':
-                y is None or np.allclose(img,y) or warnings.warn("ignoring 'target' image from input generator")
+            if yield_target == "source":
+                y is None or np.allclose(img, y) or warnings.warn(
+                    "ignoring 'target' image from input generator"
+                )
                 target = img
             else:
                 target = y
@@ -240,33 +248,44 @@ def anisotropic_distortions(
 
             if psf is not None:
                 from scipy.signal import fftconvolve
+
                 # print("blurring with psf")
-                _psf = psf.astype(np.float32,copy=False)
-                np.min(_psf) >= 0 or _raise(ValueError('psf has negative values.'))
+                _psf = psf.astype(np.float32, copy=False)
+                np.min(_psf) >= 0 or _raise(ValueError("psf has negative values."))
                 _psf /= np.sum(_psf)
                 if psf_axes is not None:
                     _psf = move_image_axes(_psf, psf_axes, axes, True)
-                x.ndim == _psf.ndim or _raise(ValueError('image and psf must have the same number of dimensions.'))
+                x.ndim == _psf.ndim or _raise(
+                    ValueError("image and psf must have the same number of dimensions.")
+                )
 
-                if 'C' in axes:
-                    ch = axes_dict(axes)['C']
+                if "C" in axes:
+                    ch = axes_dict(axes)["C"]
                     n_channels = x.shape[ch]
                     # convolve with psf separately for every channel
                     if _psf.shape[ch] == 1 and n_channels > 1:
-                        warnings.warn('applying same psf to every channel of the image.')
-                    if _psf.shape[ch] in (1,n_channels):
-                        x = np.stack([
-                            fftconvolve(
-                                np.take(x,   i,axis=ch),
-                                np.take(_psf,i,axis=ch,mode='clip'),
-                                mode='same'
-                            )
-                            for i in range(n_channels)
-                        ],axis=ch)
+                        warnings.warn(
+                            "applying same psf to every channel of the image."
+                        )
+                    if _psf.shape[ch] in (1, n_channels):
+                        x = np.stack(
+                            [
+                                fftconvolve(
+                                    np.take(x, i, axis=ch),
+                                    np.take(_psf, i, axis=ch, mode="clip"),
+                                    mode="same",
+                                )
+                                for i in range(n_channels)
+                            ],
+                            axis=ch,
+                        )
                     else:
-                        raise ValueError('number of psf channels (%d) incompatible with number of image channels (%d).' % (_psf.shape[ch],n_channels))
+                        raise ValueError(
+                            "number of psf channels (%d) incompatible with number of image channels (%d)."
+                            % (_psf.shape[ch], n_channels)
+                        )
                 else:
-                    x = fftconvolve(x, _psf, mode='same')
+                    x = fftconvolve(x, _psf, mode="same")
 
             if bool(poisson_noise):
                 # print("apply poisson noise")
@@ -274,33 +293,40 @@ def anisotropic_distortions(
 
             if gauss_sigma > 0:
                 # print("adding gaussian noise with sigma = ", gauss_sigma)
-                noise = np.random.normal(0,gauss_sigma,size=x.shape).astype(np.float32)
-                x = np.maximum(0,x+noise)
+                noise = np.random.normal(0, gauss_sigma, size=x.shape).astype(
+                    np.float32
+                )
+                x = np.maximum(0, x + noise)
 
             if _subsample != 1:
                 # print("down and upsampling X by factor %s" % str(_subsample))
                 target = _normalize_data(target)
-                x      = _normalize_data(x)
+                x = _normalize_data(x)
 
-                subsample, subsample_size = _adjust_subsample(x.shape[0],_subsample,crop_threshold)
+                subsample, subsample_size = _adjust_subsample(
+                    x.shape[0], _subsample, crop_threshold
+                )
                 # print(subsample, subsample_size)
                 if _subsample != subsample:
-                    warnings.warn('changing subsample from %s to %s' % (str(_subsample),str(subsample)))
+                    warnings.warn(
+                        "changing subsample from %s to %s"
+                        % (str(_subsample), str(subsample))
+                    )
 
-                target = _make_divisible_by_subsample(target,subsample_size)
-                x      = _make_divisible_by_subsample(x,     subsample_size)
-                x      = _scale_down_up(x,subsample)
+                target = _make_divisible_by_subsample(target, subsample_size)
+                x = _make_divisible_by_subsample(x, subsample_size)
+                x = _scale_down_up(x, subsample)
 
                 assert x.shape == target.shape, (x.shape, target.shape)
 
-                target = _normalize_data(target,undo=True)
-                x      = _normalize_data(x,     undo=True)
+                target = _normalize_data(target, undo=True)
+                x = _normalize_data(x, undo=True)
 
             yield x, target, axes, mask
 
-
-    return Transform('Anisotropic distortion (along %s axis)' % subsample_axis, _generator, 1)
-
+    return Transform(
+        "Anisotropic distortion (along %s axis)" % subsample_axis, _generator, 1
+    )
 
 
 def permute_axes(axes):
@@ -319,6 +345,7 @@ def permute_axes(axes):
 
     """
     axes = axes_check_and_normalize(axes)
+
     def _generator(inputs):
         for x, y, axes_in, mask in inputs:
             axes_in = axes_check_and_normalize(axes_in)
@@ -330,8 +357,7 @@ def permute_axes(axes):
                     mask = move_image_axes(mask, axes_in, axes)
             yield x, y, axes, mask
 
-    return Transform('Permute axes to %s' % axes, _generator, 1)
-
+    return Transform("Permute axes to %s" % axes, _generator, 1)
 
 
 def crop_images(slices):
@@ -352,14 +378,16 @@ def crop_images(slices):
 
     """
     slices = tuple(slices)
+
     def _generator(inputs):
         for x, y, axes, mask in inputs:
             axes = axes_check_and_normalize(axes)
             len(axes) == len(slices) or _raise(ValueError())
-            yield x[slices], y[slices], axes, (mask[slices] if mask is not None else None)
+            yield x[slices], y[slices], axes, (
+                mask[slices] if mask is not None else None
+            )
 
-    return Transform('Crop images (%s)' % str(slices), _generator, 1)
-
+    return Transform("Crop images (%s)" % str(slices), _generator, 1)
 
 
 def broadcast_target(target_axes=None):
@@ -378,14 +406,17 @@ def broadcast_target(target_axes=None):
         perform broadcasting of `y` to match the shape of `x`.
 
     """
+
     def _generator(inputs):
         for x, y, axes_x, mask in inputs:
             if target_axes is not None:
-                axes_y = axes_check_and_normalize(target_axes,length=y.ndim)
+                axes_y = axes_check_and_normalize(target_axes, length=y.ndim)
                 y = move_image_axes(y, axes_y, axes_x, True)
-            yield x, np.broadcast_to(y,x.shape), axes_x, mask
+            yield x, np.broadcast_to(y, x.shape), axes_x, mask
 
-    return Transform('Broadcast target image to the shape of source', _generator, 1)
+    return Transform("Broadcast target image to the shape of source", _generator, 1)
+
+
 def add_poisson_noise_normalized(img, min_val, max_val):
     scale = max_val - min_val
 
@@ -393,41 +424,51 @@ def add_poisson_noise_normalized(img, min_val, max_val):
     noisy = np.random.poisson(raw).astype(np.float32)
 
     return (noisy - min_val) / scale
+
+
 def gaussian_anisotropic_psf(sigma_x, sigma_z):
-    # create anisotropic psf based on lateral and axial standard deviation (in pixels) of the full PSF 
-    _kx, _kz = int(4*sigma_x+1), int(4*sigma_z+1)
-    _X, _Z = np.meshgrid(np.arange(-_kx,_kx+1), np.arange(-_kz,_kz+1), indexing='ij')
-    return np.exp(-(_X**2/2/sigma_x**2+_Z**2/2/(sigma_z-sigma_x)**2))
-    
+    # create anisotropic psf based on lateral and axial standard deviation (in pixels) of the full PSF
+    _kx, _kz = int(4 * sigma_x + 1), int(4 * sigma_z + 1)
+    _X, _Z = np.meshgrid(
+        np.arange(-_kx, _kx + 1), np.arange(-_kz, _kz + 1), indexing="ij"
+    )
+    return np.exp(-(_X**2 / 2 / sigma_x**2 + _Z**2 / 2 / (sigma_z - sigma_x) ** 2))
+
 
 def main():
     parser = argparse.ArgumentParser(description="Degration of volume.")
-    parser.add_argument("--data_folder", type=str, required=True, help="Input directory containing volumes")
-    
+    parser.add_argument(
+        "--data_folder",
+        type=str,
+        required=True,
+        help="Input directory containing volumes",
+    )
+
     args = parser.parse_args()
     path = args.data_folder
     with h5py.File(path, "r") as f:
-        dset = f["H"]          
+        dset = f["H"]
 
         x_mid = dset.shape[2] // 2
-        img = dset[:, :, x_mid]   
+        img = dset[:, :, x_mid]
         min_val = f.attrs["min_h"]
         max_val = f.attrs["max_h"]
 
     psf = gaussian_anisotropic_psf(1, 3)
     print(psf.shape)
     print(img.shape)
-    plt.imshow(psf) 
+    plt.imshow(psf)
     plt.show()
-    anisotropic_transform = anisotropic_distortions (
-        subsample     = 10.2,
-        psf           = psf,
-        poisson_noise = True,
-        psf_axes      = 'ZY',
-        subsample_axis = 'Z',
+    anisotropic_transform = anisotropic_distortions(
+        subsample=10.2,
+        psf=psf,
+        poisson_noise=True,
+        psf_axes="ZY",
+        subsample_axis="Z",
         min_val=min_val,
         max_val=max_val,
     )
+
     def gen():
         yield img, None, "ZY", None
 
@@ -444,7 +485,9 @@ def main():
 
     plt.tight_layout()
     plt.show()
+
+
 if __name__ == "__main__":
     main()
 
-#python degration_data.py --data_folder "/media/rishabh/SSD_1/Data_Pathology_3D/subvolumes/test/full/c002_B_subvol_006.h5"
+# python degration_data.py --data_folder "/media/rishabh/SSD_1/Data_Pathology_3D/subvolumes/test/full/c002_B_subvol_006.h5"

@@ -1,8 +1,10 @@
+import argparse
 import os
+from collections import defaultdict
+
 import h5py
 import numpy as np
-import argparse
-from collections import defaultdict
+
 
 def find_dataset(group, key=None):
     # If key is given, try direct access first
@@ -73,10 +75,12 @@ def scan_h5_shapes(folder, dataset_key="volume"):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("folder", type=str, help="Path to folder with .h5 files")
-    parser.add_argument("--key", type=str, default="volume", help="Dataset key inside H5")
+    parser.add_argument(
+        "--key", type=str, default="volume", help="Dataset key inside H5"
+    )
     args = parser.parse_args()
 
     scan_h5_shapes(args.folder, args.key)
 
-#python h5_size.py "/media/rishabh/SSD_1/Data_Pathology_3D/subvolumes/test/downsampled_256"
-#python h5_size.py "/media/rishabh/8750e5f0-bb20-4166-a89f-b35438027078/Data_Pathology_3D/subvolumes/train/full"
+# python h5_size.py "/media/rishabh/SSD_1/Data_Pathology_3D/subvolumes/test/downsampled_256"
+# python h5_size.py "/media/rishabh/8750e5f0-bb20-4166-a89f-b35438027078/Data_Pathology_3D/subvolumes/train/full"

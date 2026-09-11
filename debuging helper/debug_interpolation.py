@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-import os
-import h5py
-from glob import glob
-from tqdm import tqdm
 import argparse
+import os
+from glob import glob
+
+import h5py
+from tqdm import tqdm
+
 
 def check_file(path):
     try:
@@ -18,7 +20,7 @@ def check_file(path):
                 "keys": keys,
                 "has_H": has_h,
                 "has_E": has_e,
-                "ok": has_h and has_e
+                "ok": has_h and has_e,
             }
 
     except Exception as e:
@@ -28,12 +30,15 @@ def check_file(path):
             "has_H": False,
             "has_E": False,
             "ok": False,
-            "error": str(e)
+            "error": str(e),
         }
+
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--folder", type=str, required=True, help="Root folder containing .h5 files")
+    parser.add_argument(
+        "--folder", type=str, required=True, help="Root folder containing .h5 files"
+    )
     args = parser.parse_args()
 
     files = glob(os.path.join(args.folder, "**/*.h5"), recursive=True)
@@ -71,6 +76,7 @@ def main():
                 f.write(b["file"] + "\n")
 
         print(f"\nSaved report to {out_file}")
+
 
 if __name__ == "__main__":
     main()

@@ -1,7 +1,6 @@
-
 import numpy as np
 import pandas as pd
-from scipy.stats import wilcoxon, shapiro, rankdata, mannwhitneyu, bootstrap
+from scipy.stats import bootstrap, mannwhitneyu, rankdata, shapiro, wilcoxon
 
 # ==========================================================
 # LOAD DATA
@@ -9,13 +8,9 @@ from scipy.stats import wilcoxon, shapiro, rankdata, mannwhitneyu, bootstrap
 
 overlap = 10
 
-df_local = pd.read_parquet(
-    f"results_model_local_val_500_overlap_{overlap}.parquet"
-)
+df_local = pd.read_parquet(f"results_model_local_val_500_overlap_{overlap}.parquet")
 
-df_global = pd.read_parquet(
-    f"results_model_global_overlap_{overlap}.parquet"
-)
+df_global = pd.read_parquet(f"results_model_global_overlap_{overlap}.parquet")
 
 
 # ==========================================================
@@ -23,9 +18,15 @@ df_global = pd.read_parquet(
 # ==========================================================
 
 metrics = [
-    "psnr_h", "psnr_e", "psnr_mean",
-    "ssim_h", "ssim_e", "ssim_mean",
-    "hfen_h", "hfen_e", "hfen_mean"
+    "psnr_h",
+    "psnr_e",
+    "psnr_mean",
+    "ssim_h",
+    "ssim_e",
+    "ssim_mean",
+    "hfen_h",
+    "hfen_e",
+    "hfen_mean",
 ]
 
 
@@ -33,18 +34,13 @@ metrics = [
 # CREATE IDS
 # ==========================================================
 
+
 def add_ids(df):
 
-    df["main_volume"] = df["volume_id"].str.replace(
-        r"_subvol_\d+$",
-        "",
-        regex=True
-    )
+    df["main_volume"] = df["volume_id"].str.replace(r"_subvol_\d+$", "", regex=True)
 
     df["patient"] = (
-        df["main_volume"]
-        .str.extract(r"([cC]\d+)", expand=False)
-        .str.upper()
+        df["main_volume"].str.extract(r"([cC]\d+)", expand=False).str.upper()
     )
 
     return df
@@ -57,19 +53,14 @@ df_global = add_ids(df_global)
 # ==========================================================
 
 # Match identical subvolumes
-common_subvolumes = (
-    df_local["volume_id"]
-    .isin(df_global["volume_id"])
+common_subvolumes = df_local["volume_id"].isin(df_global["volume_id"])
+
+df_local_sub = df_local[df_local["volume_id"].isin(df_global["volume_id"])].set_index(
+    "volume_id"
 )
 
-df_local_sub = (
-    df_local[df_local["volume_id"].isin(df_global["volume_id"])]
-    .set_index("volume_id")
-)
-
-df_global_sub = (
-    df_global[df_global["volume_id"].isin(df_local["volume_id"])]
-    .set_index("volume_id")
+df_global_sub = df_global[df_global["volume_id"].isin(df_local["volume_id"])].set_index(
+    "volume_id"
 )
 
 # Ensure identical order
@@ -90,7 +81,7 @@ for metric in metrics:
         better_mask = df_global_sub[metric] < df_local_sub[metric]
         worse_mask = df_global_sub[metric] > df_local_sub[metric]
     else:
-        # PSNR/SSIM: higher is better 
+        # PSNR/SSIM: higher is better
         better_mask = df_global_sub[metric] > df_local_sub[metric]
         worse_mask = df_global_sub[metric] < df_local_sub[metric]
 
@@ -130,28 +121,16 @@ for metric in metrics:
 # AVERAGE SUBVOLUMES PER PATIENT
 # ==========================================================
 
-local_patient = (
-    df_local
-    .groupby("patient")[metrics]
-    .mean()
-)
+local_patient = df_local.groupby("patient")[metrics].mean()
 
-global_patient = (
-    df_global
-    .groupby("patient")[metrics]
-    .mean()
-)
-
+global_patient = df_global.groupby("patient")[metrics].mean()
 
 
 # ==========================================================
 # MATCH PATIENTS
 # ==========================================================
 
-common_patients = (
-    local_patient.index
-    .intersection(global_patient.index)
-)
+common_patients = local_patient.index.intersection(global_patient.index)
 
 
 local_patient = local_patient.loc[common_patients]
@@ -164,7 +143,6 @@ print(common_patients.tolist())
 print("======================================")
 
 
-
 # ==========================================================
 # WILCOXON + RBC + BOOTSTRAP CI
 # ==========================================================
@@ -172,7 +150,7 @@ print("======================================")
 results = []
 
 print("\nStatistical Tests & Bootstrap CI")
-print("="*140)
+print("=" * 140)
 
 print(
     f"{'Metric':15s}"
@@ -197,16 +175,12 @@ for metric in metrics:
     diff_all = global_ - local
 
     # Wilcoxon
-    W, p = wilcoxon(
-        global_,
-        local,
-        alternative="two-sided"
-    )
+    W, p = wilcoxon(global_, local, alternative="two-sided")
 
     # RBC Calculation
     diff = diff_all[diff_all != 0]
     n = len(diff)
-    
+
     if n > 0:
         ranks = rankdata(abs(diff))
         W_plus = ranks[diff.values > 0].sum()
@@ -218,22 +192,14 @@ for metric in metrics:
     shapiro_p = shapiro(diff_all).pvalue
 
     # Unpaired Test (Mann-Whitney U)
-    U, p_unpaired = mannwhitneyu(
-        global_,
-        local,
-        alternative="two-sided"
-    )
+    U, p_unpaired = mannwhitneyu(global_, local, alternative="two-sided")
 
     # ------------------------------------------------------
     # BOOTSTRAP 95% CI FOR MEAN DIFFERENCE
     # ------------------------------------------------------
     # We pass diff_all as a tuple (diff_all,) to SciPy
     boot_res = bootstrap(
-        (diff_all,), 
-        np.median, 
-        confidence_level=0.95, 
-        random_state=42, 
-        method='BCa'
+        (diff_all,), np.median, confidence_level=0.95, random_state=42, method="BCa"
     )
     ci_low = boot_res.confidence_interval.low
     ci_high = boot_res.confidence_interval.high
@@ -264,7 +230,7 @@ for metric in metrics:
             "wilcoxon_W": W,
             "p_value": p,
             "RBC": rbc,
-            "shapiro_difference_p": shapiro_p
+            "shapiro_difference_p": shapiro_p,
         }
     )
 
@@ -274,10 +240,7 @@ for metric in metrics:
 
 results_df = pd.DataFrame(results)
 
-results_df.to_csv(
-    "statistical_patient_level_results.csv",
-    index=False
-)
+results_df.to_csv("statistical_patient_level_results.csv", index=False)
 
 print("\nSaved:")
 print("statistical_patient_level_results.csv")

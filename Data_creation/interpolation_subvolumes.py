@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
+import argparse
 import os
+from functools import partial
+from glob import glob
+from multiprocessing import Pool
+
 import h5py
 import numpy as np
-from glob import glob
 from tqdm import tqdm
-from multiprocessing import Pool
-import argparse
-from functools import partial
+
 
 # ====================
 # Interpolation helper
@@ -20,23 +22,26 @@ def interpolate_volume(vol):
     interpolated = np.zeros_like(vol, dtype=np.float16)
 
     # Find non-zero slices
-    non_zero_slices = np.where(vol.any(axis=(1,2)))[0]
+    non_zero_slices = np.where(vol.any(axis=(1, 2)))[0]
     if len(non_zero_slices) == 0:
         return interpolated
 
-    for idx in range(len(non_zero_slices)-1):
+    for idx in range(len(non_zero_slices) - 1):
         z_start = non_zero_slices[idx]
-        z_end = non_zero_slices[idx+1]
+        z_end = non_zero_slices[idx + 1]
 
         slice_start = vol[z_start].astype(np.float32)
         slice_end = vol[z_end].astype(np.float32)
 
         n_interp = z_end - z_start
         # vectorized alpha
-        alpha = np.linspace(0, 1, n_interp+1).reshape(-1, 1, 1)
-        interpolated[z_start:z_end+1] = ((1 - alpha) * slice_start + alpha * slice_end).astype(np.float16)
+        alpha = np.linspace(0, 1, n_interp + 1).reshape(-1, 1, 1)
+        interpolated[z_start : z_end + 1] = (
+            (1 - alpha) * slice_start + alpha * slice_end
+        ).astype(np.float16)
 
     return interpolated
+
 
 def interpolate(vol_h, vol_e, volume_name, output_folder):
     """
@@ -52,17 +57,18 @@ def interpolate(vol_h, vol_e, volume_name, output_folder):
             data=interpolated_h,
             compression="gzip",
             compression_opts=3,
-            chunks=(128,128,128)
+            chunks=(128, 128, 128),
         )
         f.create_dataset(
             "E",
             data=interpolated_e,
             compression="gzip",
             compression_opts=3,
-            chunks=(128,128,128)
+            chunks=(128, 128, 128),
         )
 
     return interpolated_h.shape[0]  # Return number of Z-slices
+
 
 # ====================
 # Function for multiprocessing
@@ -73,10 +79,7 @@ def process_volume(h5_file, output_folder):
     """
     volume_name = os.path.splitext(os.path.basename(h5_file))[0]
 
-    output_file = os.path.join(
-        output_folder,
-        f"{volume_name}_interpolated.h5"
-    )
+    output_file = os.path.join(output_folder, f"{volume_name}_interpolated.h5")
 
     # Skip if already processed
     if os.path.exists(output_file):
@@ -92,6 +95,7 @@ def process_volume(h5_file, output_folder):
         print(f"[ERROR] {volume_name}: {e}")
         return volume_name, False, 0
 
+
 # ====================
 # Multiprocessing runner
 # ====================
@@ -101,19 +105,38 @@ def run_split(files, output_folder, nproc=4):
     """
     process_func = partial(process_volume, output_folder=output_folder)
     with Pool(nproc) as pool:
-        results = list(tqdm(pool.imap_unordered(process_func, files),
-                            total=len(files),
-                            desc="Processing Volumes"))
+        results = list(
+            tqdm(
+                pool.imap_unordered(process_func, files),
+                total=len(files),
+                desc="Processing Volumes",
+            )
+        )
     return results
+
 
 # ------------------------
 # Main script
 # ------------------------
 def main():
-    parser = argparse.ArgumentParser(description="Interpolate sparse 3D volumes in Z-direction.")
-    parser.add_argument("--data_folder", type=str, required=True, help="Folder containing input .h5 volumes")
-    parser.add_argument("--output", type=str, default=None, help="Output folder for interpolated volumes")
-    parser.add_argument("--nproc", type=int, default=20, help="Number of parallel workers")
+    parser = argparse.ArgumentParser(
+        description="Interpolate sparse 3D volumes in Z-direction."
+    )
+    parser.add_argument(
+        "--data_folder",
+        type=str,
+        required=True,
+        help="Folder containing input .h5 volumes",
+    )
+    parser.add_argument(
+        "--output",
+        type=str,
+        default=None,
+        help="Output folder for interpolated volumes",
+    )
+    parser.add_argument(
+        "--nproc", type=int, default=20, help="Number of parallel workers"
+    )
     args = parser.parse_args()
 
     if args.output is None:
@@ -143,9 +166,10 @@ def main():
     print(f"Failed: {failed} files.")
     print(f"Total Z-slices after interpolation: {total_slices}")
 
+
 if __name__ == "__main__":
     main()
 
 
-#python interpolation_subvolumes.py --data_folder "/media/rishabh/8750e5f0-bb20-4166-a89f-b35438027078/Data_Pathology_3D/subvolumes"
-#python interpolation_subvolumes.py --data_folder "/media/rishabh/SSD_1/Data_Pathology_3D/subvolumes"
+# python interpolation_subvolumes.py --data_folder "/media/rishabh/8750e5f0-bb20-4166-a89f-b35438027078/Data_Pathology_3D/subvolumes"
+# python interpolation_subvolumes.py --data_folder "/media/rishabh/SSD_1/Data_Pathology_3D/subvolumes"

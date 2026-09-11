@@ -23,19 +23,20 @@ python calculate_mousebrain.py \
 """
 
 import argparse
-import numpy as np
-import h5py
 import json
-from pathlib import Path
-from tqdm import tqdm
-from collections import defaultdict
-from scipy.ndimage import gaussian_laplace, uniform_filter
 import time
+from collections import defaultdict
+from pathlib import Path
 
+import h5py
+import numpy as np
+from scipy.ndimage import gaussian_laplace, uniform_filter
+from tqdm import tqdm
 
 # =========================================================
 # 1. METRIC ACCUMULATORS
 # =========================================================
+
 
 def initialize_metrics():
     """
@@ -45,13 +46,11 @@ def initialize_metrics():
     return {
         "psnr_sum_sq_err": 0.0,
         "psnr_total_pixels": 0,
-
         # SSIM is accumulated as:
         # sum of SSIM values over valid pixels
         # and divided by number of valid pixels per slice/volume.
         "ssim_sum": 0.0,
         "ssim_pixels": 0,
-
         "hfen_sum_sq_diff": 0.0,
         "hfen_sum_sq_gt": 0.0,
     }
@@ -61,7 +60,19 @@ def initialize_metrics():
 # 2. EXACT SSIM CALCULATION ON XY TILE
 # =========================================================
 
-def calculate_ssim_tile_sum(gt, pred, pad_y_top, pad_y_bottom, pad_x_left, pad_x_right, is_top_edge, is_bottom_edge, is_left_edge, is_right_edge,):
+
+def calculate_ssim_tile_sum(
+    gt,
+    pred,
+    pad_y_top,
+    pad_y_bottom,
+    pad_x_left,
+    pad_x_right,
+    is_top_edge,
+    is_bottom_edge,
+    is_left_edge,
+    is_right_edge,
+):
     """
     Calculate the SSIM contribution of a tile.
 
@@ -100,7 +111,7 @@ def calculate_ssim_tile_sum(gt, pred, pad_y_top, pad_y_bottom, pad_x_left, pad_x
 
     # skimage default:
     # use_sample_covariance=True
-    NP = win_size ** 2
+    NP = win_size**2
     cov_norm = NP / (NP - 1)
 
     # -----------------------------------------------------
@@ -112,35 +123,15 @@ def calculate_ssim_tile_sum(gt, pred, pad_y_top, pad_y_bottom, pad_x_left, pad_x
     #   7x7 filtering within each XY slice
     # -----------------------------------------------------
 
-    ux = uniform_filter(
-        im1,
-        size=(1, win_size, win_size),
-        mode="reflect"
-    )
+    ux = uniform_filter(im1, size=(1, win_size, win_size), mode="reflect")
 
-    uy = uniform_filter(
-        im2,
-        size=(1, win_size, win_size),
-        mode="reflect"
-    )
+    uy = uniform_filter(im2, size=(1, win_size, win_size), mode="reflect")
 
-    uxx = uniform_filter(
-        im1 * im1,
-        size=(1, win_size, win_size),
-        mode="reflect"
-    )
+    uxx = uniform_filter(im1 * im1, size=(1, win_size, win_size), mode="reflect")
 
-    uyy = uniform_filter(
-        im2 * im2,
-        size=(1, win_size, win_size),
-        mode="reflect"
-    )
+    uyy = uniform_filter(im2 * im2, size=(1, win_size, win_size), mode="reflect")
 
-    uxy = uniform_filter(
-        im1 * im2,
-        size=(1, win_size, win_size),
-        mode="reflect"
-    )
+    uxy = uniform_filter(im1 * im2, size=(1, win_size, win_size), mode="reflect")
 
     vx = cov_norm * (uxx - ux * ux)
     vy = cov_norm * (uyy - uy * uy)
@@ -167,10 +158,7 @@ def calculate_ssim_tile_sum(gt, pred, pad_y_top, pad_y_bottom, pad_x_left, pad_x
 
     S_valid = S[:, y_start_idx:y_stop_idx, x_start_idx:x_stop_idx]
 
-    ssim_sum = np.sum(
-        S_valid,
-        dtype=np.float64
-    )
+    ssim_sum = np.sum(S_valid, dtype=np.float64)
 
     ssim_pixels = S_valid.size
 
@@ -180,6 +168,7 @@ def calculate_ssim_tile_sum(gt, pred, pad_y_top, pad_y_bottom, pad_x_left, pad_x
 # =========================================================
 # 3. UPDATE METRICS FOR ONE 3D TILE
 # =========================================================
+
 
 def update_metrics(
     acc,
@@ -199,7 +188,7 @@ def update_metrics(
     is_bottom_edge,
     is_left_edge,
     is_right_edge,
-    profile=False
+    profile=False,
 ):
     """
     Update PSNR, SSIM and HFEN for one 3D tile.
@@ -216,15 +205,11 @@ def update_metrics(
     # =====================================================
 
     gt_valid = gt_tile[
-        valid_z_start:valid_z_end,
-        valid_y_start:valid_y_end,
-        valid_x_start:valid_x_end
+        valid_z_start:valid_z_end, valid_y_start:valid_y_end, valid_x_start:valid_x_end
     ]
 
     pred_valid = pred_tile[
-        valid_z_start:valid_z_end,
-        valid_y_start:valid_y_end,
-        valid_x_start:valid_x_end
+        valid_z_start:valid_z_end, valid_y_start:valid_y_end, valid_x_start:valid_x_end
     ]
 
     # =====================================================
@@ -235,20 +220,14 @@ def update_metrics(
 
     diff = gt_valid - pred_valid
 
-    acc["psnr_sum_sq_err"] += np.sum(
-        diff * diff,
-        dtype=np.float64
-    )
+    acc["psnr_sum_sq_err"] += np.sum(diff * diff, dtype=np.float64)
 
     acc["psnr_total_pixels"] += gt_valid.size
 
     t1 = time.perf_counter()
 
     if profile:
-        print(
-            f"      PSNR:              "
-            f"{t1 - t0:.3f} s"
-        )
+        print(f"      PSNR:              " f"{t1 - t0:.3f} s")
 
     # Release temporary difference.
     del diff
@@ -264,15 +243,11 @@ def update_metrics(
     # This is necessary because skimage's default SSIM
     # uses a 7x7 window.
     gt_ssim = gt_tile[
-        valid_z_start:valid_z_end,
-        ssim_y_start:ssim_y_end,
-        ssim_x_start:ssim_x_end
+        valid_z_start:valid_z_end, ssim_y_start:ssim_y_end, ssim_x_start:ssim_x_end
     ]
 
     pred_ssim = pred_tile[
-        valid_z_start:valid_z_end,
-        ssim_y_start:ssim_y_end,
-        ssim_x_start:ssim_x_end
+        valid_z_start:valid_z_end, ssim_y_start:ssim_y_end, ssim_x_start:ssim_x_end
     ]
     pad_y_top = valid_y_start - ssim_y_start
     pad_y_bottom = ssim_y_end - valid_y_end
@@ -282,9 +257,9 @@ def update_metrics(
     ssim_sum, ssim_pixels = calculate_ssim_tile_sum(
         gt_ssim,
         pred_ssim,
-        pad_y_top, 
-        pad_y_bottom, 
-        pad_x_left, 
+        pad_y_top,
+        pad_y_bottom,
+        pad_x_left,
         pad_x_right,
         is_top_edge,
         is_bottom_edge,
@@ -298,10 +273,7 @@ def update_metrics(
     t1 = time.perf_counter()
 
     if profile:
-        print(
-            f"      SSIM:              "
-            f"{t1 - t0:.3f} s"
-        )
+        print(f"      SSIM:              " f"{t1 - t0:.3f} s")
 
     del gt_ssim
     del pred_ssim
@@ -319,49 +291,28 @@ def update_metrics(
     # gaussian_laplace therefore has enough context to
     # reproduce the result in the central valid region.
 
-    gt_lap = gaussian_laplace(
-        gt_tile,
-        sigma=1.5,
-        mode="reflect"
-    )
+    gt_lap = gaussian_laplace(gt_tile, sigma=1.5, mode="reflect")
 
-    pred_lap = gaussian_laplace(
-        pred_tile,
-        sigma=1.5,
-        mode="reflect"
-    )
+    pred_lap = gaussian_laplace(pred_tile, sigma=1.5, mode="reflect")
 
     gt_lap_valid = gt_lap[
-        valid_z_start:valid_z_end,
-        valid_y_start:valid_y_end,
-        valid_x_start:valid_x_end
+        valid_z_start:valid_z_end, valid_y_start:valid_y_end, valid_x_start:valid_x_end
     ]
 
     pred_lap_valid = pred_lap[
-        valid_z_start:valid_z_end,
-        valid_y_start:valid_y_end,
-        valid_x_start:valid_x_end
+        valid_z_start:valid_z_end, valid_y_start:valid_y_end, valid_x_start:valid_x_end
     ]
 
     hfen_diff = gt_lap_valid - pred_lap_valid
 
-    acc["hfen_sum_sq_diff"] += np.sum(
-        hfen_diff * hfen_diff,
-        dtype=np.float64
-    )
+    acc["hfen_sum_sq_diff"] += np.sum(hfen_diff * hfen_diff, dtype=np.float64)
 
-    acc["hfen_sum_sq_gt"] += np.sum(
-        gt_lap_valid * gt_lap_valid,
-        dtype=np.float64
-    )
+    acc["hfen_sum_sq_gt"] += np.sum(gt_lap_valid * gt_lap_valid, dtype=np.float64)
 
     t1 = time.perf_counter()
 
     if profile:
-        print(
-            f"      HFEN:              "
-            f"{t1 - t0:.3f} s"
-        )
+        print(f"      HFEN:              " f"{t1 - t0:.3f} s")
 
     del gt_lap
     del pred_lap
@@ -374,6 +325,7 @@ def update_metrics(
 # 4. FINALIZE METRICS
 # =========================================================
 
+
 def finalize_metrics(acc):
     """
     Finalize PSNR, SSIM and HFEN.
@@ -383,49 +335,33 @@ def finalize_metrics(acc):
     # PSNR
     # -----------------------------------------------------
 
-    mse = (
-        acc["psnr_sum_sq_err"]
-        / acc["psnr_total_pixels"]
-    )
+    mse = acc["psnr_sum_sq_err"] / acc["psnr_total_pixels"]
 
     MAX_I = 1.0
 
-    final_psnr = 10.0 * np.log10(
-        (MAX_I ** 2) / (mse + 1e-8)
-    )
+    final_psnr = 10.0 * np.log10((MAX_I**2) / (mse + 1e-8))
 
     # -----------------------------------------------------
     # SSIM
     # -----------------------------------------------------
 
-    final_ssim = (
-        acc["ssim_sum"]
-        / acc["ssim_pixels"]
-    )
+    final_ssim = acc["ssim_sum"] / acc["ssim_pixels"]
 
     # -----------------------------------------------------
     # HFEN
     # -----------------------------------------------------
 
-    final_hfen = (
-        np.sqrt(acc["hfen_sum_sq_diff"])
-        /
-        (
-            np.sqrt(acc["hfen_sum_sq_gt"])
-            + 1e-8
-        )
+    final_hfen = np.sqrt(acc["hfen_sum_sq_diff"]) / (
+        np.sqrt(acc["hfen_sum_sq_gt"]) + 1e-8
     )
 
-    return (
-        float(final_psnr),
-        float(final_ssim),
-        float(final_hfen)
-    )
+    return (float(final_psnr), float(final_ssim), float(final_hfen))
 
 
 # =========================================================
 # MAIN
 # =========================================================
+
 
 def main():
 
@@ -436,7 +372,7 @@ def main():
     parser.add_argument(
         "--folder",
         default="/media/rishabh/Extreme SSD/XU2024/test/reconstruction",
-        help="Path to reconstructed HDF5 volumes."
+        help="Path to reconstructed HDF5 volumes.",
     )
 
     # IMPORTANT:
@@ -444,32 +380,23 @@ def main():
     # Prediction chunks are 512 in Z.
     #
     parser.add_argument(
-        "--chunk_z",
-        type=int,
-        default=512,
-        help="Z block size. Default: 512."
+        "--chunk_z", type=int, default=512, help="Z block size. Default: 512."
     )
 
     # Prediction chunks are 512 in Y/X.
     #
     parser.add_argument(
-        "--tile_y",
-        type=int,
-        default=512,
-        help="Y tile size. Default: 512."
+        "--tile_y", type=int, default=512, help="Y tile size. Default: 512."
     )
 
     parser.add_argument(
-        "--tile_x",
-        type=int,
-        default=512,
-        help="X tile size. Default: 512."
+        "--tile_x", type=int, default=512, help="X tile size. Default: 512."
     )
 
     parser.add_argument(
         "--with_cord",
         action="store_true",
-        help="Evaluate coordinate-based reconstructions."
+        help="Evaluate coordinate-based reconstructions.",
     )
 
     args = parser.parse_args()
@@ -480,9 +407,7 @@ def main():
     # FIND RECONSTRUCTION FILES
     # =====================================================
 
-    volume_files = sorted(
-        folder.glob("*.h5")
-    )
+    volume_files = sorted(folder.glob("*.h5"))
 
     groups = defaultdict(list)
 
@@ -494,49 +419,29 @@ def main():
 
             if "_reconstruction_global_with_cord" in name:
 
-                volume_id = name.replace(
-                    "_reconstruction_global_with_cord",
-                    ""
-                )
+                volume_id = name.replace("_reconstruction_global_with_cord", "")
 
             elif "_reconstruction_local_with_cord" in name:
 
-                volume_id = name.replace(
-                    "_reconstruction_local_with_cord",
-                    ""
-                )
+                volume_id = name.replace("_reconstruction_local_with_cord", "")
 
             else:
                 continue
 
         else:
 
-            if (
-                "_reconstruction_global" in name
-                and "_with_cord" not in name
-            ):
+            if "_reconstruction_global" in name and "_with_cord" not in name:
 
-                volume_id = name.replace(
-                    "_reconstruction_global",
-                    ""
-                )
+                volume_id = name.replace("_reconstruction_global", "")
 
-            elif (
-                "_reconstruction_local" in name
-                and "_with_cord" not in name
-            ):
+            elif "_reconstruction_local" in name and "_with_cord" not in name:
 
-                volume_id = name.replace(
-                    "_reconstruction_local",
-                    ""
-                )
+                volume_id = name.replace("_reconstruction_local", "")
 
             else:
                 continue
 
-        groups[volume_id].append(
-            volume_path
-        )
+        groups[volume_id].append(volume_path)
 
     # =====================================================
     # PRINT GROUPS
@@ -546,14 +451,10 @@ def main():
 
     for volume_id, files in groups.items():
 
-        print(
-            f"\nVolume ID: {volume_id}"
-        )
+        print(f"\nVolume ID: {volume_id}")
 
         for f in files:
-            print(
-                f"   {f.name}"
-            )
+            print(f"   {f.name}")
 
     # =====================================================
     # DIRECTORIES
@@ -570,16 +471,11 @@ def main():
 
     for volume_id, files in groups.items():
 
-        full_path = (
-            full_dir
-            / f"{volume_id}_normalized.h5"
-        )
+        full_path = full_dir / f"{volume_id}_normalized.h5"
 
         if not full_path.exists():
 
-            print(
-                f"GT not found: {full_path}"
-            )
+            print(f"GT not found: {full_path}")
 
             continue
 
@@ -587,19 +483,13 @@ def main():
         # OPEN GT
         # =================================================
 
-        with h5py.File(
-            full_path,
-            "r"
-        ) as f_gt:
+        with h5py.File(full_path, "r") as f_gt:
 
             gt_ds = f_gt["image"]
 
             Z, Y, X = gt_ds.shape
 
-            print(
-                f"\nGT shape: "
-                f"{Z} x {Y} x {X}"
-            )
+            print(f"\nGT shape: " f"{Z} x {Y} x {X}")
 
             # -------------------------------------------------
             # HFEN halo
@@ -609,13 +499,9 @@ def main():
             # -------------------------------------------------
 
             sigma = 1.5
-            halo = int(
-                np.ceil(4 * sigma)
-            )
+            halo = int(np.ceil(4 * sigma))
 
-            print(
-                f"HFEN halo: {halo}"
-            )
+            print(f"HFEN halo: {halo}")
 
             print(
                 f"Evaluation blocks: "
@@ -634,110 +520,55 @@ def main():
 
             for volume_path in files:
 
-                f_pred = h5py.File(
-                    volume_path,
-                    "r"
-                )
+                f_pred = h5py.File(volume_path, "r")
 
-                pred_handles[
-                    volume_path
-                ] = f_pred
+                pred_handles[volume_path] = f_pred
 
-                pred_datasets[
-                    volume_path
-                ] = f_pred["image"]
+                pred_datasets[volume_path] = f_pred["image"]
 
-                accumulators[
-                    volume_path
-                ] = initialize_metrics()
+                accumulators[volume_path] = initialize_metrics()
 
-            print(
-                f"\n===== Evaluating Group: "
-                f"{volume_id} ====="
-            )
+            print(f"\n===== Evaluating Group: " f"{volume_id} =====")
 
             # =================================================
             # Z BLOCKS
             # =================================================
 
-            z_ranges = list(
-                range(
-                    0,
-                    Z,
-                    args.chunk_z
-                )
-            )
+            z_ranges = list(range(0, Z, args.chunk_z))
 
-            for z_start in tqdm(
-                z_ranges,
-                desc=f"Processing {volume_id}"
-            ):
+            for z_start in tqdm(z_ranges, desc=f"Processing {volume_id}"):
 
-                z_end = min(
-                    Z,
-                    z_start + args.chunk_z
-                )
+                z_end = min(Z, z_start + args.chunk_z)
 
                 # -------------------------------------------------
                 # Z read range with HFEN halo
                 # -------------------------------------------------
 
-                z_read_start = max(
-                    0,
-                    z_start - halo
-                )
+                z_read_start = max(0, z_start - halo)
 
-                z_read_end = min(
-                    Z,
-                    z_end + halo
-                )
+                z_read_end = min(Z, z_end + halo)
 
                 # Central Z indices inside the read tile.
-                valid_z_start = (
-                    z_start
-                    - z_read_start
-                )
+                valid_z_start = z_start - z_read_start
 
-                valid_z_end = (
-                    valid_z_start
-                    + (z_end - z_start)
-                )
+                valid_z_end = valid_z_start + (z_end - z_start)
 
                 # =================================================
                 # Y TILES
                 # =================================================
 
-                for y_start in range(
-                    0,
-                    Y,
-                    args.tile_y
-                ):
+                for y_start in range(0, Y, args.tile_y):
 
-                    y_end = min(
-                        Y,
-                        y_start + args.tile_y
-                    )
+                    y_end = min(Y, y_start + args.tile_y)
 
                     # HFEN halo
-                    y_read_start = max(
-                        0,
-                        y_start - halo
-                    )
+                    y_read_start = max(0, y_start - halo)
 
-                    y_read_end = min(
-                        Y,
-                        y_end + halo
-                    )
+                    y_read_end = min(Y, y_end + halo)
 
-                    valid_y_start = (
-                        y_start
-                        - y_read_start
-                    )
+                    valid_y_start = y_start - y_read_start
 
-                    valid_y_end = (
-                        valid_y_start
-                        + (y_end - y_start)
-                    )
+                    valid_y_end = valid_y_start + (y_end - y_start)
 
                     # -------------------------------------------------
                     # SSIM uses only 3-pixel halo.
@@ -748,86 +579,43 @@ def main():
 
                     ssim_halo = 3
 
-                    ssim_y_read_start = max(
-                        0,
-                        y_start - ssim_halo
-                    )
+                    ssim_y_read_start = max(0, y_start - ssim_halo)
 
-                    ssim_y_read_end = min(
-                        Y,
-                        y_end + ssim_halo
-                    )
+                    ssim_y_read_end = min(Y, y_end + ssim_halo)
 
-                    ssim_y_start = (
-                        ssim_y_read_start
-                        - y_read_start
-                    )
+                    ssim_y_start = ssim_y_read_start - y_read_start
 
-                    ssim_y_end = (
-                        ssim_y_read_end
-                        - y_read_start
-                    )
+                    ssim_y_end = ssim_y_read_end - y_read_start
                     is_top_edge = y_start == 0
                     is_bottom_edge = y_end == Y
                     # =================================================
                     # X TILES
                     # =================================================
 
-                    for x_start in range(
-                        0,
-                        X,
-                        args.tile_x
-                    ):
+                    for x_start in range(0, X, args.tile_x):
 
-                        x_end = min(
-                            X,
-                            x_start + args.tile_x
-                        )
+                        x_end = min(X, x_start + args.tile_x)
 
                         # HFEN halo
-                        x_read_start = max(
-                            0,
-                            x_start - halo
-                        )
+                        x_read_start = max(0, x_start - halo)
 
-                        x_read_end = min(
-                            X,
-                            x_end + halo
-                        )
+                        x_read_end = min(X, x_end + halo)
 
-                        valid_x_start = (
-                            x_start
-                            - x_read_start
-                        )
+                        valid_x_start = x_start - x_read_start
 
-                        valid_x_end = (
-                            valid_x_start
-                            + (x_end - x_start)
-                        )
+                        valid_x_end = valid_x_start + (x_end - x_start)
 
                         # -------------------------------------------------
                         # SSIM coordinates relative to HFEN tile
                         # -------------------------------------------------
 
-                        ssim_x_read_start = max(
-                            0,
-                            x_start - ssim_halo
-                        )
+                        ssim_x_read_start = max(0, x_start - ssim_halo)
 
-                        ssim_x_read_end = min(
-                            X,
-                            x_end + ssim_halo
-                        )
+                        ssim_x_read_end = min(X, x_end + ssim_halo)
 
-                        ssim_x_start = (
-                            ssim_x_read_start
-                            - x_read_start
-                        )
+                        ssim_x_start = ssim_x_read_start - x_read_start
 
-                        ssim_x_end = (
-                            ssim_x_read_end
-                            - x_read_start
-                        )
+                        ssim_x_end = ssim_x_read_end - x_read_start
                         is_left_edge = x_start == 0
                         is_right_edge = x_end == X
 
@@ -835,26 +623,15 @@ def main():
                         # READ GT TILE
                         # =================================================
 
-                        profile = (
-                            z_start == 0
-                            and y_start == 0
-                            and x_start == 0
-                        )
+                        profile = z_start == 0 and y_start == 0 and x_start == 0
 
                         if profile:
 
-                            print(
-                                "\n"
-                                + "=" * 70
-                            )
+                            print("\n" + "=" * 70)
 
-                            print(
-                                "TIMING FIRST TILE"
-                            )
+                            print("TIMING FIRST TILE")
 
-                            print(
-                                "=" * 70
-                            )
+                            print("=" * 70)
 
                         t_total = time.perf_counter()
 
@@ -868,19 +645,16 @@ def main():
                             gt_ds[
                                 z_read_start:z_read_end,
                                 y_read_start:y_read_end,
-                                x_read_start:x_read_end
+                                x_read_start:x_read_end,
                             ],
-                            dtype=np.float32
+                            dtype=np.float32,
                         )
 
                         t1 = time.perf_counter()
 
                         if profile:
 
-                            print(
-                                f"1. Read GT tile: "
-                                f"{t1 - t0:.3f} s"
-                            )
+                            print(f"1. Read GT tile: " f"{t1 - t0:.3f} s")
 
                         # =================================================
                         # PROCESS EACH PREDICTION
@@ -890,14 +664,9 @@ def main():
 
                             if profile:
 
-                                print(
-                                    f"\nPrediction: "
-                                    f"{volume_path.name}"
-                                )
+                                print(f"\nPrediction: " f"{volume_path.name}")
 
-                            t_prediction = (
-                                time.perf_counter()
-                            )
+                            t_prediction = time.perf_counter()
 
                             # -------------------------------------------------
                             # READ PREDICTION TILE
@@ -909,19 +678,16 @@ def main():
                                 pred_ds[
                                     z_read_start:z_read_end,
                                     y_read_start:y_read_end,
-                                    x_read_start:x_read_end
+                                    x_read_start:x_read_end,
                                 ],
-                                dtype=np.float32
+                                dtype=np.float32,
                             )
 
                             t1 = time.perf_counter()
 
                             if profile:
 
-                                print(
-                                    f"2. Read prediction: "
-                                    f"{t1 - t0:.3f} s"
-                                )
+                                print(f"2. Read prediction: " f"{t1 - t0:.3f} s")
 
                             # -------------------------------------------------
                             # UPDATE METRICS
@@ -930,44 +696,31 @@ def main():
                             t0 = time.perf_counter()
 
                             update_metrics(
-                                accumulators[
-                                    volume_path
-                                ],
-
+                                accumulators[volume_path],
                                 gt_tile,
-
                                 pred_tile,
-
                                 valid_z_start,
                                 valid_z_end,
-
                                 valid_y_start,
                                 valid_y_end,
-
                                 valid_x_start,
                                 valid_x_end,
-
                                 ssim_y_start,
                                 ssim_y_end,
-
                                 ssim_x_start,
                                 ssim_x_end,
                                 is_top_edge,
                                 is_bottom_edge,
                                 is_left_edge,
                                 is_right_edge,
-
-                                profile=profile
+                                profile=profile,
                             )
 
                             t1 = time.perf_counter()
 
                             if profile:
 
-                                print(
-                                    f"3. Metrics: "
-                                    f"{t1 - t0:.3f} s"
-                                )
+                                print(f"3. Metrics: " f"{t1 - t0:.3f} s")
 
                             # -------------------------------------------------
                             # RELEASE PREDICTION
@@ -975,9 +728,7 @@ def main():
 
                             del pred_tile
 
-                            t_prediction_end = (
-                                time.perf_counter()
-                            )
+                            t_prediction_end = time.perf_counter()
 
                             if profile:
 
@@ -992,25 +743,17 @@ def main():
 
                         del gt_tile
 
-                        t_total_end = (
-                            time.perf_counter()
-                        )
+                        t_total_end = time.perf_counter()
 
                         if profile:
 
-                            print(
-                                "\n"
-                                + "-" * 70
-                            )
+                            print("\n" + "-" * 70)
 
                             print(
-                                f"TOTAL FIRST TILE: "
-                                f"{t_total_end - t_total:.3f} s"
+                                f"TOTAL FIRST TILE: " f"{t_total_end - t_total:.3f} s"
                             )
 
-                            print(
-                                "=" * 70
-                            )
+                            print("=" * 70)
 
             # =================================================
             # FINALIZE
@@ -1018,50 +761,26 @@ def main():
 
             for volume_path in files:
 
-                psnr, ssim_score, hfen = (
-                    finalize_metrics(
-                        accumulators[
-                            volume_path
-                        ]
-                    )
-                )
+                psnr, ssim_score, hfen = finalize_metrics(accumulators[volume_path])
 
-                print(
-                    f"\nFinished: "
-                    f"{volume_path.name}"
-                )
+                print(f"\nFinished: " f"{volume_path.name}")
 
-                print(
-                    f"  PSNR : {psnr:.4f}"
-                )
+                print(f"  PSNR : {psnr:.4f}")
 
-                print(
-                    f"  SSIM : {ssim_score:.6f}"
-                )
+                print(f"  SSIM : {ssim_score:.6f}")
 
-                print(
-                    f"  HFEN : {hfen:.6f}"
-                )
+                print(f"  HFEN : {hfen:.6f}")
 
                 results.append(
                     {
-                        "volume":
-                            volume_path.stem,
-
-                        "PSNR":
-                            psnr,
-
-                        "SSIM":
-                            ssim_score,
-
-                        "HFEN":
-                            hfen
+                        "volume": volume_path.stem,
+                        "PSNR": psnr,
+                        "SSIM": ssim_score,
+                        "HFEN": hfen,
                     }
                 )
 
-                pred_handles[
-                    volume_path
-                ].close()
+                pred_handles[volume_path].close()
 
     # =====================================================
     # SAVE RESULTS
@@ -1069,31 +788,17 @@ def main():
 
     if args.with_cord:
 
-        output_file = Path(
-            "mousebrain_results_with_cord.json"
-        )
+        output_file = Path("mousebrain_results_with_cord.json")
 
     else:
 
-        output_file = Path(
-            "mousebrain_results.json"
-        )
+        output_file = Path("mousebrain_results.json")
 
-    with open(
-        output_file,
-        "w"
-    ) as f:
+    with open(output_file, "w") as f:
 
-        json.dump(
-            results,
-            f,
-            indent=4
-        )
+        json.dump(results, f, indent=4)
 
-    print(
-        f"\nSaved metrics to "
-        f"{output_file}"
-    )
+    print(f"\nSaved metrics to " f"{output_file}")
 
 
 # =========================================================

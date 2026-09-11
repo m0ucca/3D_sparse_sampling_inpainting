@@ -1,25 +1,22 @@
-
-import microsim.schema as ms
-from microsim.schema.space import ShapeScaleSpace
-from scipy.signal import fftconvolve
-import psfmodels as psfm
-import matplotlib.pyplot as plt
-from matplotlib.colors import PowerNorm
-import numpy as np
-import h5py
-import xarray as xr
-from microsim.schema.dimensions import Axis
-import napari
-import json
-from microsim.schema.space import ShapeScaleSpace, DownscaledSpace
 import argparse
+import json
 import os
+
+import h5py
+import matplotlib.pyplot as plt
+import microsim.schema as ms
+import napari
+import numpy as np
+import psfmodels as psfm
+import xarray as xr
+from matplotlib.colors import PowerNorm
+from microsim.schema.dimensions import Axis
+from microsim.schema.space import DownscaledSpace, ShapeScaleSpace
+from scipy.signal import fftconvolve
 
 # ==========================================================
 # COMMAND LINE ARGUMENT
 # ==========================================================
-
-
 
 
 sampling_mode = "sparse"
@@ -41,17 +38,9 @@ y_size = 733
 x_size = 1046
 with h5py.File(path, "r") as f:
 
-    H = f["H"][
-        0:0+z_size,
-        0:0+y_size,
-        0:0+x_size
-    ].astype(np.float32)
+    H = f["H"][0 : 0 + z_size, 0 : 0 + y_size, 0 : 0 + x_size].astype(np.float32)
 
-    E = f["E"][
-        0:0+z_size,
-        0:0+y_size,
-        0:0+x_size
-    ].astype(np.float32)
+    E = f["E"][0 : 0 + z_size, 0 : 0 + y_size, 0 : 0 + x_size].astype(np.float32)
 
 
 print("H shape:", H.shape)
@@ -60,20 +49,19 @@ print("H range:", H.min(), H.max())
 print("E shape:", E.shape)
 print("E range:", E.min(), E.max())
 
-voxel_xy = 0.896 # µm
-voxel_z  = 0.896     # µm
-
+voxel_xy = 0.896  # µm
+voxel_z = 0.896  # µm
 
 
 # ==========================================================
 # FUNCTION: ANISOTROPIC SAMPLING
 # ==========================================================
 
+
 def apply_sampling(optical, voxel_z, voxel_xy, sampling_mode):
 
     truth_space = ShapeScaleSpace(
-        shape=optical.shape,
-        scale=(voxel_z, voxel_xy, voxel_xy)
+        shape=optical.shape, scale=(voxel_z, voxel_xy, voxel_xy)
     )
 
     optical_xr = xr.DataArray(
@@ -94,10 +82,7 @@ def apply_sampling(optical, voxel_z, voxel_xy, sampling_mode):
 
         print("Applying sparse Z sampling: downscale=(4, 1, 1)")
 
-        space = DownscaledSpace(
-            reference=truth_space,
-            downscale=(4, 1, 1)
-        )
+        space = DownscaledSpace(reference=truth_space, downscale=(4, 1, 1))
 
         sampled = space.rescale(optical_xr)
 
@@ -109,6 +94,7 @@ def apply_sampling(optical, voxel_z, voxel_xy, sampling_mode):
 # PROCESS ONE CHANNEL
 # ==========================================================
 
+
 def simulate_channel(name, gt):
 
     print("\n" + "=" * 60)
@@ -119,12 +105,7 @@ def simulate_channel(name, gt):
     # 2. Anisotropic sampling
     # ------------------------------------------------------
 
-    sampled = apply_sampling(
-        gt,
-        voxel_z,
-        voxel_xy,
-        sampling_mode
-    )
+    sampled = apply_sampling(gt, voxel_z, voxel_xy, sampling_mode)
     sampled_np = sampled.squeeze().values
     print(f"{name} results:")
     print("  GT:       ", gt.shape, gt.min(), gt.max())
@@ -134,19 +115,15 @@ def simulate_channel(name, gt):
         "gt": gt,
         "sampled": sampled_np,
     }
+
+
 # ==========================================================
 # RUN H AND E
 # ==========================================================
 
-results_H = simulate_channel(
-    "H",
-    H
-)
+results_H = simulate_channel("H", H)
 
-results_E = simulate_channel(
-    "E",
-    E
-)
+results_E = simulate_channel("E", E)
 # ==========================================================
 # VISUALIZATION
 # ==========================================================
@@ -162,11 +139,7 @@ stages_E = [
 ]
 
 
-fig, axes = plt.subplots(
-    4,
-    2,
-    figsize=(10, 16)
-)
+fig, axes = plt.subplots(4, 2, figsize=(10, 16))
 
 
 for row, stages in enumerate([stages_H, stages_E]):
@@ -177,20 +150,13 @@ for row, stages in enumerate([stages_H, stages_E]):
         y = vol.shape[1] // 2
 
         # XY
-        axes[row * 2, col].imshow(
-            vol[z],
-            cmap="gray"
-        )
+        axes[row * 2, col].imshow(vol[z], cmap="gray")
 
         axes[row * 2, col].set_title(title)
         axes[row * 2, col].axis("off")
 
         # XZ
-        axes[row * 2 + 1, col].imshow(
-            vol[:, y, :],
-            cmap="gray",
-            aspect="auto"
-        )
+        axes[row * 2 + 1, col].imshow(vol[:, y, :], cmap="gray", aspect="auto")
 
         axes[row * 2 + 1, col].axis("off")
 
@@ -206,9 +172,7 @@ plt.show()
 # SAVE RESULTS
 # ==========================================================
 
-output_path = (
-    f"c002_B_subvol_006_simulation_results_downsampled_z.h5"
-)
+output_path = f"c002_B_subvol_006_simulation_results_downsampled_z.h5"
 
 
 with h5py.File(output_path, "w") as f:
@@ -217,12 +181,8 @@ with h5py.File(output_path, "w") as f:
     # H
     # ------------------------------
 
-
     f.create_dataset(
-        "H",
-        data=results_H["sampled"],
-        compression="gzip",
-        compression_opts=3
+        "H", data=results_H["sampled"], compression="gzip", compression_opts=3
     )
 
     # ------------------------------
@@ -230,10 +190,7 @@ with h5py.File(output_path, "w") as f:
     # ------------------------------
 
     f.create_dataset(
-        "E",
-        data=results_E["sampled"],
-        compression="gzip",
-        compression_opts=3
+        "E", data=results_E["sampled"], compression="gzip", compression_opts=3
     )
 
     # ------------------------------
@@ -241,13 +198,11 @@ with h5py.File(output_path, "w") as f:
     # ------------------------------
 
     f.attrs["voxel_xy_um"] = voxel_xy
-    f.attrs["voxel_z_um"] = voxel_z*4
+    f.attrs["voxel_z_um"] = voxel_z * 4
     f.attrs["sampling_mode"] = sampling_mode
     f.attrs["description"] = (
-        "Microsim depth-dependent degradation "
-        "for H and E channels"
+        "Microsim depth-dependent degradation " "for H and E channels"
     )
 
 
 print(f"\nSaved simulation results to: {output_path}")
-

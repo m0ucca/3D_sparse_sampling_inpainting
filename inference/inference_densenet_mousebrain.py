@@ -1,18 +1,19 @@
-import torch
-import numpy as np
 import argparse
-import h5py
 import json
-from pathlib import Path
+import math
+import os
 import re
 import sys
-import os
+from pathlib import Path
+
+import h5py
+import numpy as np
+import torch
 from tqdm import tqdm
-import math
 
 sys.path.append(os.path.abspath(".."))
-from src.model_densenet import DenseNet, DenseNet_with_global, DenseNet_Cord, DenseNet_with_global_cord
-
+from src.model_densenet import (DenseNet, DenseNet_Cord, DenseNet_with_global,
+                                DenseNet_with_global_cord)
 
 # =========================================================
 # CONFIG
@@ -23,8 +24,8 @@ model_config = {
     "num_dense_blocks": 5,
     "num_layers_per_block": 5,
     "number_of_channels": 10,
-    "channels": "image",   # supports 'image' or 'HE'
-    "n_heads": 4
+    "channels": "image",  # supports 'image' or 'HE'
+    "n_heads": 4,
 }
 
 
@@ -46,11 +47,10 @@ def gaussian_3d(dz, dy, dx):
     gy = gaussian_1d(dy)
     gx = gaussian_1d(dx)
 
-    return (
-        gz[:, None, None] *
-        gy[None, :, None] *
-        gx[None, None, :]
-    ).astype(np.float32)
+    return (gz[:, None, None] * gy[None, :, None] * gx[None, None, :]).astype(
+        np.float32
+    )
+
 
 # =========================================================
 # ADD COORDINATES
@@ -69,16 +69,13 @@ def add_coordinate_channels(patch, start_coord, volume_shape):
     y_coord = torch.arange(y0, y0 + dy).float() / (Y - 1)
     x_coord = torch.arange(x0, x0 + dx).float() / (X - 1)
 
-    zz, yy, xx = torch.meshgrid(
-        z_coord,
-        y_coord,
-        x_coord,
-        indexing="ij"
-    )
+    zz, yy, xx = torch.meshgrid(z_coord, y_coord, x_coord, indexing="ij")
 
     coord = torch.stack([zz, yy, xx], dim=0).numpy().astype(np.float32)
 
     return np.concatenate([patch, coord], axis=0)
+
+
 # =========================================================
 # MODEL INFERENCE
 # =========================================================
@@ -114,19 +111,34 @@ def run_model(model, patch, g_vol):
 def main():
     parser = argparse.ArgumentParser()
 
-    parser.add_argument("--model_path_local",
-                        default="/home/rishabh/Desktop/3D_sparse_sampling_inpainting/densenet_mousebrain_exps_new/best_model.pth")
-    parser.add_argument("--model_path_global",
-                        default="/home/rishabh/Desktop/3D_sparse_sampling_inpainting/densenet_with_global_mousebrain_exps_new/best_model.pth")
-    parser.add_argument("--volume",
-                        default="/media/rishabh/SSD_1/XU2024/test/interpolated/M271_MoE_P620_normalized_sparse5_interpolated.h5")
-    parser.add_argument("--coords_path",
-                        default="/media/rishabh/SSD_1/XU2024/test/patch_coordinates_test_overlap_10.json")
-    
+    parser.add_argument(
+        "--model_path_local",
+        default="/home/rishabh/Desktop/3D_sparse_sampling_inpainting/densenet_mousebrain_exps_new/best_model.pth",
+    )
+    parser.add_argument(
+        "--model_path_global",
+        default="/home/rishabh/Desktop/3D_sparse_sampling_inpainting/densenet_with_global_mousebrain_exps_new/best_model.pth",
+    )
+    parser.add_argument(
+        "--volume",
+        default="/media/rishabh/SSD_1/XU2024/test/interpolated/M271_MoE_P620_normalized_sparse5_interpolated.h5",
+    )
+    parser.add_argument(
+        "--coords_path",
+        default="/media/rishabh/SSD_1/XU2024/test/patch_coordinates_test_overlap_10.json",
+    )
+
     # Block sizes for spatial 3D chunking (adjust based on available RAM)
-    parser.add_argument("--block_size", type=int, nargs=3, default=[2048, 1024, 1024],
-                        help="Spatial block processing size in Z, Y, X")
-    parser.add_argument("--with_cord", action="store_true") # without this argument it is inference without coord information
+    parser.add_argument(
+        "--block_size",
+        type=int,
+        nargs=3,
+        default=[2048, 1024, 1024],
+        help="Spatial block processing size in Z, Y, X",
+    )
+    parser.add_argument(
+        "--with_cord", action="store_true"
+    )  # without this argument it is inference without coord information
     args = parser.parse_args()
     if args.with_cord:
         model_suffix = "_with_cord"
@@ -153,9 +165,11 @@ def main():
     # PATHS
     # =====================================================
     volume_dir = volume_path.parent
-    base_dir = volume_dir.parent 
+    base_dir = volume_dir.parent
     interp_path = volume_path
-    global_path = base_dir / "downsampled_256" / f"{volume_id}_normalized_downsampled.h5"
+    global_path = (
+        base_dir / "downsampled_256" / f"{volume_id}_normalized_downsampled.h5"
+    )
 
     # =====================================================
     # LOAD PATCH METADATA
@@ -175,11 +189,11 @@ def main():
     print("Loading models...")
     if args.with_cord:
         model_global = DenseNet_with_global_cord(**model_config).to(device)
-        model_local = DenseNet_Cord(**model_config).to(device)   
+        model_local = DenseNet_Cord(**model_config).to(device)
     else:
         model_global = DenseNet_with_global(**model_config).to(device)
-        model_local = DenseNet(**model_config).to(device)    
-    
+        model_local = DenseNet(**model_config).to(device)
+
     ckpt_global = torch.load(args.model_path_global, map_location=device)
     model_global.load_state_dict(ckpt_global["ema_model"])
     model_global.eval()
@@ -189,11 +203,11 @@ def main():
     model_local.eval()
 
     # =====================================================
-    # LOAD DOWNSAMPLED GLOBAL VOLUME 
+    # LOAD DOWNSAMPLED GLOBAL VOLUME
     # =====================================================
     with h5py.File(global_path, "r", swmr=True, libver="latest") as f:
         image = f["image"][:]
-        confidence = f["confidence"][:]   
+        confidence = f["confidence"][:]
         g_vol = np.stack([image, confidence], axis=0)
         g_vol = torch.from_numpy(g_vol.astype(np.float32)).unsqueeze(0).to(device)
 
@@ -223,18 +237,18 @@ def main():
         "image",
         shape=(max_z, max_y, max_x),
         dtype=np.float16,
-        chunks=(512,512,512),
+        chunks=(512, 512, 512),
         compression="gzip",
-        compression_opts=3
+        compression_opts=3,
     )
 
     dset_local = f_out_local.create_dataset(
         "image",
         shape=(max_z, max_y, max_x),
         dtype=np.float16,
-        chunks=(512,512,512),
+        chunks=(512, 512, 512),
         compression="gzip",
-        compression_opts=3
+        compression_opts=3,
     )
 
     # =====================================================
@@ -282,9 +296,11 @@ def main():
                         pz, py, px = m["start_coord"]
                         dz, dy, dx = m["patch_size"]
 
-                        if (pz < z1 and pz + dz > z0) and \
-                           (py < y1 and py + dy > y0) and \
-                           (px < x1 and px + dx > x0):
+                        if (
+                            (pz < z1 and pz + dz > z0)
+                            and (py < y1 and py + dy > y0)
+                            and (px < x1 and px + dx > x0)
+                        ):
                             block_meta.append(m)
 
                     if not block_meta:
@@ -293,11 +309,17 @@ def main():
 
                     # 2. Determine bounding box for all required overlapping patches
                     pad_z0 = min(m["start_coord"][0] for m in block_meta)
-                    pad_z1 = max(m["start_coord"][0] + m["patch_size"][0] for m in block_meta)
+                    pad_z1 = max(
+                        m["start_coord"][0] + m["patch_size"][0] for m in block_meta
+                    )
                     pad_y0 = min(m["start_coord"][1] for m in block_meta)
-                    pad_y1 = max(m["start_coord"][1] + m["patch_size"][1] for m in block_meta)
+                    pad_y1 = max(
+                        m["start_coord"][1] + m["patch_size"][1] for m in block_meta
+                    )
                     pad_x0 = min(m["start_coord"][2] for m in block_meta)
-                    pad_x1 = max(m["start_coord"][2] + m["patch_size"][2] for m in block_meta)
+                    pad_x1 = max(
+                        m["start_coord"][2] + m["patch_size"][2] for m in block_meta
+                    )
 
                     depth = pad_z1 - pad_z0
                     height = pad_y1 - pad_y0
@@ -305,16 +327,11 @@ def main():
                     # Load complete spatial block once
                     if len(input_dset.shape) == 4:
                         block = input_dset[
-                            :,
-                            pad_z0:pad_z1,
-                            pad_y0:pad_y1,
-                            pad_x0:pad_x1
+                            :, pad_z0:pad_z1, pad_y0:pad_y1, pad_x0:pad_x1
                         ].astype(np.float32)
                     else:
                         block = input_dset[
-                            pad_z0:pad_z1,
-                            pad_y0:pad_y1,
-                            pad_x0:pad_x1
+                            pad_z0:pad_z1, pad_y0:pad_y1, pad_x0:pad_x1
                         ].astype(np.float32)
 
                     # 3. Allocate local RAM buffers for this spatial block
@@ -322,7 +339,11 @@ def main():
                     recon_l = np.zeros((out_ch, depth, height, width), dtype=np.float32)
                     weight_map = np.zeros((1, depth, height, width), dtype=np.float32)
 
-                    for item in tqdm(block_meta,desc=f"Block z={z0}:{z1} y={y0}:{y1} x={x0}:{x1}",leave=False):
+                    for item in tqdm(
+                        block_meta,
+                        desc=f"Block z={z0}:{z1} y={y0}:{y1} x={x0}:{x1}",
+                        leave=False,
+                    ):
                         pz, py, px = item["start_coord"]
                         dz, dy, dx = item["patch_size"]
 
@@ -331,55 +352,49 @@ def main():
 
                         # Load patch from disk dataset
                         if len(block.shape) == 4:
-                            patch = block[
-                                :,
-                                lz:lz+dz,
-                                ly:ly+dy,
-                                lx:lx+dx
-                            ]
+                            patch = block[:, lz : lz + dz, ly : ly + dy, lx : lx + dx]
                         else:
-                            patch = block[
-                                lz:lz+dz,
-                                ly:ly+dy,
-                                lx:lx+dx
-                            ][None, ...]
+                            patch = block[lz : lz + dz, ly : ly + dy, lx : lx + dx][
+                                None, ...
+                            ]
 
                         # Run inference
                         if args.with_cord:
                             patch = add_coordinate_channels(
-                                patch,
-                                (pz, py, px),
-                                volume_shape
+                                patch, (pz, py, px), volume_shape
                             )
                         pred_l = run_model(model_local, patch, None)
                         pred_g = run_model(model_global, patch, g_vol)
 
-                        
-
                         # Accumulate in RAM
-                        recon_g[:, lz:lz+dz, ly:ly+dy, lx:lx+dx] += pred_g * w_exp
-                        recon_l[:, lz:lz+dz, ly:ly+dy, lx:lx+dx] += pred_l * w_exp
-                        weight_map[:, lz:lz+dz, ly:ly+dy, lx:lx+dx] += w[None, ...]
+                        recon_g[:, lz : lz + dz, ly : ly + dy, lx : lx + dx] += (
+                            pred_g * w_exp
+                        )
+                        recon_l[:, lz : lz + dz, ly : ly + dy, lx : lx + dx] += (
+                            pred_l * w_exp
+                        )
+                        weight_map[:, lz : lz + dz, ly : ly + dy, lx : lx + dx] += w[
+                            None, ...
+                        ]
 
                     # 4. Normalize block in RAM
-                    recon_g /= (weight_map + 1e-8)
-                    recon_l /= (weight_map + 1e-8)
+                    recon_g /= weight_map + 1e-8
+                    recon_l /= weight_map + 1e-8
 
                     # 5. Crop and write non-overlapping core region directly to HDF5
                     cz0, cz1 = z0 - pad_z0, z1 - pad_z0
                     cy0, cy1 = y0 - pad_y0, y1 - pad_y0
                     cx0, cx1 = x0 - pad_x0, x1 - pad_x0
 
-                    dset_global[z0:z1, y0:y1, x0:x1] = (
-                        recon_g[0, cz0:cz1, cy0:cy1, cx0:cx1].astype(np.float16)
-                    )
+                    dset_global[z0:z1, y0:y1, x0:x1] = recon_g[
+                        0, cz0:cz1, cy0:cy1, cx0:cx1
+                    ].astype(np.float16)
 
-                    dset_local[z0:z1, y0:y1, x0:x1] = (
-                        recon_l[0, cz0:cz1, cy0:cy1, cx0:cx1].astype(np.float16)
-                    )
+                    dset_local[z0:z1, y0:y1, x0:x1] = recon_l[
+                        0, cz0:cz1, cy0:cy1, cx0:cx1
+                    ].astype(np.float16)
 
                     block_pbar.update(1)
-
 
     print("Reconstruction complete!")
     f_out.close()
@@ -389,4 +404,4 @@ def main():
 if __name__ == "__main__":
     main()
 
-#python inference_densenet_mousebrain.py --with_cord --model_path_local "/home/rishabh/Desktop/3D_sparse_sampling_inpainting/densenet_mousebrain_cord_exps_new/best_model.pth" --model_path_global "/home/rishabh/Desktop/3D_sparse_sampling_inpainting/densenet_with_global_mousebrain_cord_exps_new/best_model.pth" --volume "/media/rishabh/Extreme SSD/XU2024/test/interpolated/M271_MoE_P620_normalized_sparse5_interpolated.h5"
+# python inference_densenet_mousebrain.py --with_cord --model_path_local "/home/rishabh/Desktop/3D_sparse_sampling_inpainting/densenet_mousebrain_cord_exps_new/best_model.pth" --model_path_global "/home/rishabh/Desktop/3D_sparse_sampling_inpainting/densenet_with_global_mousebrain_cord_exps_new/best_model.pth" --volume "/media/rishabh/Extreme SSD/XU2024/test/interpolated/M271_MoE_P620_normalized_sparse5_interpolated.h5"

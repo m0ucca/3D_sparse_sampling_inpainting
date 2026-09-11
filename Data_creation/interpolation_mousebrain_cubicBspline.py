@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
+import argparse
 import os
+from functools import partial
+from glob import glob
+from multiprocessing import Pool
+
 import h5py
 import numpy as np
-from glob import glob
-from tqdm import tqdm
-from multiprocessing import Pool
-import argparse
-from functools import partial
 import SimpleITK as sitk
+from tqdm import tqdm
+
 
 # ====================
 # Streaming Interpolation
@@ -22,9 +24,9 @@ def bspline_reconstruct(volume, step):
     sparse_img.SetSpacing((1.0, 1.0, float(step)))
 
     target_size = [
-        volume.shape[2],   # X
-        volume.shape[1],   # Y
-        volume.shape[0],   # Z
+        volume.shape[2],  # X
+        volume.shape[1],  # Y
+        volume.shape[0],  # Z
     ]
 
     reconstructed = sitk.Resample(
@@ -45,13 +47,12 @@ def bspline_reconstruct(volume, step):
 # ====================
 # Main interpolation wrapper
 # ====================
-def interpolate(dset, volume_name, output_folder,tile_size,step):
+def interpolate(dset, volume_name, output_folder, tile_size, step):
 
     z, y, x = dset.shape
 
     full_path = os.path.join(
-        output_folder,
-        f"{volume_name}_sparse5_cubicBspline_interpolated.h5"
+        output_folder, f"{volume_name}_sparse5_cubicBspline_interpolated.h5"
     )
 
     with h5py.File(full_path, "w") as f:
@@ -62,17 +63,14 @@ def interpolate(dset, volume_name, output_folder,tile_size,step):
             dtype=np.float16,
             compression="gzip",
             compression_opts=3,
-            chunks=(128,128,128)
+            chunks=(128, 128, 128),
         )
 
-        total_tiles = (
-            ((y + tile_size - 1) // tile_size) *
-            ((x + tile_size - 1) // tile_size)
+        total_tiles = ((y + tile_size - 1) // tile_size) * (
+            (x + tile_size - 1) // tile_size
         )
 
-        pbar = tqdm(total=total_tiles,
-                    desc=f"{volume_name}",
-                    leave=False)
+        pbar = tqdm(total=total_tiles, desc=f"{volume_name}", leave=False)
 
         for y0 in range(0, y, tile_size):
 
@@ -81,7 +79,6 @@ def interpolate(dset, volume_name, output_folder,tile_size,step):
             for x0 in range(0, x, tile_size):
 
                 x1 = min(x0 + tile_size, x)
-
 
                 block = dset[:, y0:y1, x0:x1].astype(np.float32)
 
@@ -100,6 +97,7 @@ def interpolate(dset, volume_name, output_folder,tile_size,step):
 
     return z
 
+
 # ====================
 # Worker
 # ====================
@@ -107,8 +105,7 @@ def process_volume(h5_file, output_folder, tile_size, step):
     volume_name = os.path.splitext(os.path.basename(h5_file))[0]
 
     output_file = os.path.join(
-        output_folder,
-        f"{volume_name}_sparse5_cubicBspline_interpolated.h5"
+        output_folder, f"{volume_name}_sparse5_cubicBspline_interpolated.h5"
     )
 
     if os.path.exists(output_file):
@@ -118,11 +115,7 @@ def process_volume(h5_file, output_folder, tile_size, step):
     try:
         with h5py.File(h5_file, "r") as f:
             vol = f["image"]
-            n_slices = interpolate(vol,
-            volume_name,
-            output_folder,
-            tile_size,
-            step)
+            n_slices = interpolate(vol, volume_name, output_folder, tile_size, step)
 
         return volume_name, True, n_slices
 
@@ -136,18 +129,20 @@ def process_volume(h5_file, output_folder, tile_size, step):
 # ====================
 def run_split(files, output_folder, tile_size, step, nproc=4):
     process_func = partial(
-    process_volume,
-    output_folder=output_folder,
-    tile_size=tile_size,
-    step=step,
-)
+        process_volume,
+        output_folder=output_folder,
+        tile_size=tile_size,
+        step=step,
+    )
 
     with Pool(nproc) as pool:
-        results = list(tqdm(
-            pool.imap_unordered(process_func, files),
-            total=len(files),
-            desc="Processing Volumes"
-        ))
+        results = list(
+            tqdm(
+                pool.imap_unordered(process_func, files),
+                total=len(files),
+                desc="Processing Volumes",
+            )
+        )
 
     return results
 
@@ -160,7 +155,7 @@ def main():
     parser.add_argument("--data_folder", type=str, required=True)
     parser.add_argument("--output", type=str, default=None)
     parser.add_argument("--nproc", type=int, default=3)
-    parser.add_argument("--tile_size",type=int,default=1024)
+    parser.add_argument("--tile_size", type=int, default=1024)
     parser.add_argument("--step", type=int, default=5)
     args = parser.parse_args()
 
@@ -168,7 +163,6 @@ def main():
         args.output = args.data_folder
 
     results = []
-
 
     input_folder = os.path.join(args.data_folder, "test", "full")
     output_folder = os.path.join(args.output, "test", "reconstruction")
@@ -178,12 +172,12 @@ def main():
     print(f"Found {len(volume_files)} volumes.")
 
     results = run_split(
-    volume_files,
-    output_folder,
-    args.tile_size,
-    args.step,
-    args.nproc,
-)
+        volume_files,
+        output_folder,
+        args.tile_size,
+        args.step,
+        args.nproc,
+    )
 
     processed = sum(1 for _, success, _ in results if success)
     failed = sum(1 for _, success, _ in results if not success)
@@ -198,4 +192,4 @@ def main():
 if __name__ == "__main__":
     main()
 
-#python interpolation_mousebrain_cubicBspline.py --data_folder "/media/rishabh/SSD_1/XU2024"
+# python interpolation_mousebrain_cubicBspline.py --data_folder "/media/rishabh/SSD_1/XU2024"

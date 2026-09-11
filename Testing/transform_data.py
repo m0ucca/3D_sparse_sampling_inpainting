@@ -1,22 +1,29 @@
 import h5py
+import matplotlib.pyplot as plt
+import napari
 import nibabel as nib
 import numpy as np
-import napari
-import matplotlib.pyplot as plt
 import tifffile as tiff
-'''
+
+"""
 img = tiff.imread("/home/rishabh/Downloads/c001_A/c001_A_syntheticCK8.tif")
 
 viewer = napari.Viewer()
 viewer.add_image(img, name="CK8")
 napari.run()
-'''
+"""
+
+
 def normalize(img):
     """Skaliert ein 3D-Volumen auf 0-1"""
-    img = img.astype('float32')  # sicherstellen, dass wir floats haben
+    img = img.astype("float32")  # sicherstellen, dass wir floats haben
     min_val = img.min()
     max_val = img.max()
-    return (img - min_val) / (max_val - min_val + 1e-8)  # +1e-8 um Division durch 0 zu vermeiden
+    return (img - min_val) / (
+        max_val - min_val + 1e-8
+    )  # +1e-8 um Division durch 0 zu vermeiden
+
+
 f = h5py.File("/home/rishabh/Downloads/c001_A/data-f0.h5", "r")
 
 
@@ -27,10 +34,10 @@ with h5py.File("/home/rishabh/Downloads/c001_A/data-f0.h5", "r") as f:
 # Croppen wie bisher
 z_crop = 1000
 z_center = top3.shape[0] // 2
-#z_start = z_center - z_crop // 2
-z_start=0
-#z_end = z_center + z_crop // 2
-z_end=z_crop
+# z_start = z_center - z_crop // 2
+z_start = 0
+# z_end = z_center + z_crop // 2
+z_end = z_crop
 
 top3_cropped = top3[z_start:z_end, :, :]
 eosin_cropped = eosin[z_start:z_end, :, :]
@@ -54,12 +61,21 @@ eosin_sparse[mask, :, :] = 0
 
 print(top3_cropped.shape)
 viewer = napari.Viewer(ndisplay=3)
-viewer.add_image(top3_sparse, name="H (Nuclei)", colormap='blue', opacity=0.3, rendering='iso', iso_threshold=0.2)
-viewer.add_image(eosin_sparse, name="E (Cytoplasm)", colormap='pink', opacity=0.3, rendering='iso', iso_threshold=0.2)
+viewer.add_image(
+    top3_sparse,
+    name="H (Nuclei)",
+    colormap="blue",
+    opacity=0.3,
+    rendering="iso",
+    iso_threshold=0.2,
+)
+viewer.add_image(
+    eosin_sparse,
+    name="E (Cytoplasm)",
+    colormap="pink",
+    opacity=0.3,
+    rendering="iso",
+    iso_threshold=0.2,
+)
 
 napari.run()
-
-
-
-
-

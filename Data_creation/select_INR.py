@@ -1,22 +1,18 @@
 import json
 import random
+import re
 import subprocess
 from pathlib import Path
-import re
-from tqdm import tqdm
 
+from tqdm import tqdm
 
 # ============================================================
 # CONFIG
 # ============================================================
 
-data_dir = Path(
-    "/media/rishabh/SSD_1/Data_Pathology_3D/subvolumes/test/full"
-)
+data_dir = Path("/media/rishabh/SSD_1/Data_Pathology_3D/subvolumes/test/full")
 
-output_json = Path(
-    "INR_selected_volumes.json"
-)
+output_json = Path("INR_selected_volumes.json")
 
 seed = 42
 
@@ -32,9 +28,7 @@ random.seed(seed)
 # FIND AND GROUP SUBVOLUMES
 # ============================================================
 
-pattern = re.compile(
-    r"(c\d+_[A-Za-z]+)_subvol_(\d+)\.h5"
-)
+pattern = re.compile(r"(c\d+_[A-Za-z]+)_subvol_(\d+)\.h5")
 
 
 volumes = {}
@@ -55,11 +49,7 @@ for file in sorted(data_dir.glob("*.h5")):
     volumes[main_volume].append(file)
 
 
-
-print(
-    f"Found {len(volumes)} main volumes"
-)
-
+print(f"Found {len(volumes)} main volumes")
 
 
 # ============================================================
@@ -78,7 +68,7 @@ for main_volume, subvolumes in sorted(volumes.items()):
             "main_volume": main_volume,
             "selected_file": chosen.name,
             "path": str(chosen),
-            "available_subvolumes": len(subvolumes)
+            "available_subvolumes": len(subvolumes),
         }
     )
 
@@ -87,28 +77,11 @@ for main_volume, subvolumes in sorted(volumes.items()):
 # SAVE SELECTION
 # ============================================================
 
-metadata = {
-
-    "seed": seed,
-
-    "num_main_volumes": len(selection),
-
-    "selection": selection
-
-}
+metadata = {"seed": seed, "num_main_volumes": len(selection), "selection": selection}
 
 
 with open(output_json, "w") as f:
-    json.dump(
-        metadata,
-        f,
-        indent=4
-    )
+    json.dump(metadata, f, indent=4)
 
 
-print(
-    f"Saved selection to {output_json}"
-)
-
-
-
+print(f"Saved selection to {output_json}")

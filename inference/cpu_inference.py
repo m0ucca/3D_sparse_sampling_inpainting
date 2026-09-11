@@ -1,19 +1,19 @@
-import torch
-import numpy as np
 import argparse
-import h5py
 import json
-from pathlib import Path
-import re
-import napari
-import sys
 import os
+import re
+import sys
+from pathlib import Path
+
+import h5py
+import napari
+import numpy as np
+import torch
 
 sys.path.append(os.path.abspath(".."))
-from src.model_densenet import DenseNet
-from src.model_densenet import DenseNet_with_global
 from tqdm import tqdm
 
+from src.model_densenet import DenseNet, DenseNet_with_global
 
 # =========================================================
 # CONFIG (Nur CPU)
@@ -24,8 +24,8 @@ model_config = {
     "num_dense_blocks": 5,
     "num_layers_per_block": 5,
     "number_of_channels": 10,
-    "channels": "HE",   # supports H, E, HE
-    "n_heads": 4
+    "channels": "HE",  # supports H, E, HE
+    "n_heads": 4,
 }
 
 
@@ -47,11 +47,9 @@ def gaussian_3d(dz, dy, dx):
     gy = gaussian_1d(dy)
     gx = gaussian_1d(dx)
 
-    return (
-        gz[:, None, None] *
-        gy[None, :, None] *
-        gx[None, None, :]
-    ).astype(np.float32)
+    return (gz[:, None, None] * gy[None, :, None] * gx[None, None, :]).astype(
+        np.float32
+    )
 
 
 # =========================================================
@@ -79,23 +77,30 @@ def main():
 
     parser = argparse.ArgumentParser()
 
-    parser.add_argument("--model_path_local",
-                        default="/home/rishabh/Desktop/3D_sparse_sampling_inpainting/densenet_exps_new/best_model.pth")
-    parser.add_argument("--model_path_global",
-                        default="/home/rishabh/Desktop/3D_sparse_sampling_inpainting/densenet_with_global_exps_new/best_model.pth")
+    parser.add_argument(
+        "--model_path_local",
+        default="/home/rishabh/Desktop/3D_sparse_sampling_inpainting/densenet_exps_new/best_model.pth",
+    )
+    parser.add_argument(
+        "--model_path_global",
+        default="/home/rishabh/Desktop/3D_sparse_sampling_inpainting/densenet_with_global_exps_new/best_model.pth",
+    )
 
-    parser.add_argument("--volume",
-                        default="/media/rishabh/SSD_1/Data_Pathology_3D/subvolumes/test/interpolated/c002_B_subvol_006_sparse5_interpolated.h5")
+    parser.add_argument(
+        "--volume",
+        default="/media/rishabh/SSD_1/Data_Pathology_3D/subvolumes/test/interpolated/c002_B_subvol_006_sparse5_interpolated.h5",
+    )
 
-    parser.add_argument("--coords_path",
-                        default="/media/rishabh/SSD_1/Data_Pathology_3D/subvolumes/test/patch_coordinates_test_128_overlap_0.json")
+    parser.add_argument(
+        "--coords_path",
+        default="/media/rishabh/SSD_1/Data_Pathology_3D/subvolumes/test/patch_coordinates_test_128_overlap_0.json",
+    )
 
     parser.add_argument("--index", type=int, default=0)
 
     args = parser.parse_args()
 
     print(f"Device forced to: {device}")
-
 
     # =====================================================
     # IDENTIFY VOLUME
@@ -111,7 +116,7 @@ def main():
     # PATHS
     # =====================================================
     volume_dir = volume_path.parent
-    base_dir = volume_dir.parent 
+    base_dir = volume_dir.parent
     interp_path = volume_path
     full_path = base_dir / "full" / f"{volume_id}.h5"
     global_path = base_dir / "downsampled_256" / f"{volume_id}_sparse5_downsampled.h5"
@@ -132,7 +137,9 @@ def main():
     z_start_target = max(0, center_z - 20)
     z_end_target = min(z_total, center_z + 20)
 
-    print(f"Z-Total: {z_total} | Target Z-Range: [{z_start_target}:{z_end_target}] (Center: {center_z})")
+    print(
+        f"Z-Total: {z_total} | Target Z-Range: [{z_start_target}:{z_end_target}] (Center: {center_z})"
+    )
 
     # Metadata laden und nur Patches behalten, die den Zielbereich überlappen
     with open(args.coords_path, "r") as f:
@@ -144,12 +151,16 @@ def main():
         raise ValueError(f"No patches found for volume {volume_id}")
 
     meta = [
-        m for m in meta
-        if m["start_coord"][0] < z_end_target and (m["start_coord"][0] + m["patch_size"][0]) > z_start_target
+        m
+        for m in meta
+        if m["start_coord"][0] < z_end_target
+        and (m["start_coord"][0] + m["patch_size"][0]) > z_start_target
     ]
 
     if len(meta) == 0:
-        raise ValueError(f"No patches overlap with Z range [{z_start_target}:{z_end_target}]")
+        raise ValueError(
+            f"No patches overlap with Z range [{z_start_target}:{z_end_target}]"
+        )
 
     # Berechne den tatsächlich benötigten Z-Ladebereich für die Interp-Patches (inkl. Overlap)
     z_min_load = min(m["start_coord"][0] for m in meta)
@@ -176,7 +187,7 @@ def main():
 
         else:
             raise ValueError("Invalid channels config")
-            
+
     gt = gt.astype(np.float32)
     print(f"GT shape: {gt.shape}")
 
@@ -187,15 +198,19 @@ def main():
 
     with h5py.File(interp_path, "r") as f_interp:
         if model_config["channels"] == "H":
-            interp = f_interp["H"][z_min_load:z_max_load].astype(np.float32)[None, ...] # (1, Z, Y, X)
+            interp = f_interp["H"][z_min_load:z_max_load].astype(np.float32)[
+                None, ...
+            ]  # (1, Z, Y, X)
 
         elif model_config["channels"] == "E":
-            interp = f_interp["E"][z_min_load:z_max_load].astype(np.float32)[None, ...] # (1, Z, Y, X)
+            interp = f_interp["E"][z_min_load:z_max_load].astype(np.float32)[
+                None, ...
+            ]  # (1, Z, Y, X)
 
         elif model_config["channels"] == "HE":
             h = f_interp["H"][z_min_load:z_max_load]
             e = f_interp["E"][z_min_load:z_max_load]
-            interp = np.stack([h, e], axis=0).astype(np.float32) # (2, Z, Y, X)
+            interp = np.stack([h, e], axis=0).astype(np.float32)  # (2, Z, Y, X)
 
     # =====================================================
     # LOAD MODELS
@@ -207,7 +222,7 @@ def main():
         num_layers_per_block=model_config["num_layers_per_block"],
         channels=model_config["channels"],
         number_of_channels=model_config["number_of_channels"],
-        n_heads=model_config["n_heads"]
+        n_heads=model_config["n_heads"],
     ).to(device)
 
     model_local = DenseNet(
@@ -215,9 +230,9 @@ def main():
         num_layers_per_block=model_config["num_layers_per_block"],
         channels=model_config["channels"],
         number_of_channels=model_config["number_of_channels"],
-        n_heads=model_config["n_heads"]
-    ).to(device)    
-    
+        n_heads=model_config["n_heads"],
+    ).to(device)
+
     ckpt_global = torch.load(args.model_path_global, map_location=device)
     model_global.load_state_dict(ckpt_global["ema_model"])
     model_global.eval()
@@ -227,23 +242,23 @@ def main():
     model_local.eval()
 
     # =====================================================
-    # LOAD DOWNSAMPLED GLOBAL VOLUME 
+    # LOAD DOWNSAMPLED GLOBAL VOLUME
     # =====================================================
     with h5py.File(global_path, "r", swmr=True, libver="latest") as f:
         if model_config["channels"] == "H":
             h = f["H"][:]
-            confidence = f["confidence"][:]   
+            confidence = f["confidence"][:]
             g_vol = np.stack([h, confidence], axis=0)
 
         elif model_config["channels"] == "E":
             e = f["E"][:]
-            confidence = f["confidence"][:]   
+            confidence = f["confidence"][:]
             g_vol = np.stack([e, confidence], axis=0)
 
         elif model_config["channels"] == "HE":
             h = f["H"][:]
             e = f["E"][:]
-            confidence = f["confidence"][:]   
+            confidence = f["confidence"][:]
             g_vol = np.stack([h, e, confidence], axis=0)
 
         g_vol = torch.from_numpy(g_vol.astype(np.float32)).unsqueeze(0).to(device)
@@ -283,16 +298,20 @@ def main():
         # Relativer Z-Index bezüglich des geladenen Fensters (z_min_load)
         local_z = z - z_min_load
 
-        patch = interp[:, local_z:local_z+dz, y:y+dy, x:x+dx]
+        patch = interp[:, local_z : local_z + dz, y : y + dy, x : x + dx]
 
         pred_local = run_model(model_local, patch, None)
         pred_global = run_model(model_global, patch, g_vol)
 
-        recon_global[:, local_z:local_z+dz, y:y+dy, x:x+dx] += pred_global * w_exp
-        recon_local[:, local_z:local_z+dz, y:y+dy, x:x+dx] += pred_local * w_exp
+        recon_global[:, local_z : local_z + dz, y : y + dy, x : x + dx] += (
+            pred_global * w_exp
+        )
+        recon_local[:, local_z : local_z + dz, y : y + dy, x : x + dx] += (
+            pred_local * w_exp
+        )
 
-        weight_global[:, local_z:local_z+dz, y:y+dy, x:x+dx] += w       
-        weight_local[:, local_z:local_z+dz, y:y+dy, x:x+dx] += w
+        weight_global[:, local_z : local_z + dz, y : y + dy, x : x + dx] += w
+        weight_local[:, local_z : local_z + dz, y : y + dy, x : x + dx] += w
 
     # =====================================================
     # NORMALIZATION & CROPPING TO EXACT TARGET Z-RANGE
@@ -309,7 +328,9 @@ def main():
     recon_local = recon_local[:, rel_start:rel_end, :, :]
     interp = interp[:, rel_start:rel_end, :, :]
 
-    print(f"Final reconstructed shape (Z={z_end_target - z_start_target} slices): {recon_global.shape}")
+    print(
+        f"Final reconstructed shape (Z={z_end_target - z_start_target} slices): {recon_global.shape}"
+    )
 
     # =====================================================
     # VISUALIZATION
@@ -322,7 +343,7 @@ def main():
     viewer.scale_bar.visible = True
     viewer.scale_bar.unit = "µm"
 
-    # HE 
+    # HE
     if model_config["channels"] == "HE":
         viewer.add_image(
             gt[0],
@@ -331,7 +352,7 @@ def main():
             colormap="blue",
             opacity=1,
             iso_threshold=0.2,
-            scale=voxel_size
+            scale=voxel_size,
         )
 
         viewer.add_image(
@@ -341,9 +362,9 @@ def main():
             colormap="pink",
             opacity=1,
             iso_threshold=0.2,
-            scale=voxel_size
+            scale=voxel_size,
         )
-        # Interpolation 
+        # Interpolation
         viewer.add_image(
             interp[0],
             name="Interpolation H",
@@ -351,7 +372,7 @@ def main():
             colormap="blue",
             opacity=1,
             iso_threshold=0.2,
-            scale=voxel_size
+            scale=voxel_size,
         )
 
         viewer.add_image(
@@ -361,7 +382,7 @@ def main():
             colormap="pink",
             opacity=1,
             iso_threshold=0.2,
-            scale=voxel_size
+            scale=voxel_size,
         )
         # PREDICTION LOCAL
         viewer.add_image(
@@ -371,7 +392,7 @@ def main():
             colormap="blue",
             opacity=1,
             iso_threshold=0.2,
-            scale=voxel_size
+            scale=voxel_size,
         )
 
         viewer.add_image(
@@ -381,7 +402,7 @@ def main():
             colormap="pink",
             opacity=1,
             iso_threshold=0.2,
-            scale=voxel_size
+            scale=voxel_size,
         )
         # PREDICTION GLOBAL
         viewer.add_image(
@@ -391,7 +412,7 @@ def main():
             colormap="blue",
             opacity=1,
             iso_threshold=0.2,
-            scale=voxel_size
+            scale=voxel_size,
         )
 
         viewer.add_image(
@@ -401,7 +422,7 @@ def main():
             colormap="pink",
             opacity=1,
             iso_threshold=0.2,
-            scale=voxel_size
+            scale=voxel_size,
         )
     elif model_config["channels"] == "H":
         viewer.add_image(
@@ -411,7 +432,7 @@ def main():
             colormap="blue",
             opacity=1,
             iso_threshold=0.2,
-            scale=voxel_size
+            scale=voxel_size,
         )
         viewer.add_image(
             interp[0],
@@ -420,7 +441,7 @@ def main():
             colormap="blue",
             opacity=1,
             iso_threshold=0.2,
-            scale=voxel_size
+            scale=voxel_size,
         )
         viewer.add_image(
             recon_local[0],
@@ -429,7 +450,7 @@ def main():
             colormap="blue",
             opacity=1,
             iso_threshold=0.2,
-            scale=voxel_size
+            scale=voxel_size,
         )
         viewer.add_image(
             recon_global[0],
@@ -438,7 +459,7 @@ def main():
             colormap="blue",
             opacity=1,
             iso_threshold=0.2,
-            scale=voxel_size
+            scale=voxel_size,
         )
     elif model_config["channels"] == "E":
         viewer.add_image(
@@ -448,7 +469,7 @@ def main():
             colormap="pink",
             opacity=1,
             iso_threshold=0.2,
-            scale=voxel_size
+            scale=voxel_size,
         )
         viewer.add_image(
             interp[0],
@@ -457,7 +478,7 @@ def main():
             colormap="pink",
             opacity=1,
             iso_threshold=0.2,
-            scale=voxel_size
+            scale=voxel_size,
         )
         viewer.add_image(
             recon_local[0],
@@ -466,7 +487,7 @@ def main():
             colormap="pink",
             opacity=1,
             iso_threshold=0.2,
-            scale=voxel_size
+            scale=voxel_size,
         )
         viewer.add_image(
             recon_global[0],
@@ -475,8 +496,8 @@ def main():
             colormap="pink",
             opacity=1,
             iso_threshold=0.2,
-            scale=voxel_size
-        )        
+            scale=voxel_size,
+        )
     else:
         raise ValueError("Invalid channel config")
 

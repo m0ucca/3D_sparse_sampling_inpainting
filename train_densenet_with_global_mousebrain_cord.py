@@ -1,20 +1,23 @@
 import os
-import numpy as np
-import torch
-import torch.nn as nn
-import torch.optim as optim
-from torch.utils.data import DataLoader
-from tqdm import tqdm
-from pathlib import Path
-from src.model_densenet import DenseNet_with_global_cord
-from src.dataloader_mousebrain import load_and_process_data
-from src.ema import EMA
-from monai.losses import SSIMLoss
-import wandb
 import random
 from datetime import timedelta
+from pathlib import Path
+
+import numpy as np
+import torch
 import torch.distributed as dist
+import torch.nn as nn
+import torch.optim as optim
+from monai.losses import SSIMLoss
 from torch.nn.parallel import DistributedDataParallel as DDP
+from torch.utils.data import DataLoader
+from tqdm import tqdm
+
+import wandb
+from src.dataloader_mousebrain import load_and_process_data
+from src.ema import EMA
+from src.model_densenet import DenseNet_with_global_cord
+
 # Enable CuDNN benchmark for speed boost on fixed input sizes
 torch.backends.cudnn.benchmark = True
 # Fix for OpenMP error on some systems
@@ -23,60 +26,65 @@ os.environ["KMP_DUPLICATE_LIB_OK"] = "TRUE"
 
 # ---- CONFIGURATION ----
 config = {
-    "data_root" : "/media/rishabh/SSD_1/XU2024",
+    "data_root": "/media/rishabh/SSD_1/XU2024",
     "batch_size": 1,
-    "num_dense_blocks":5,
-    "num_layers_per_block":5,
-    "number_of_channels":10, #number of channels in DenseNet
+    "num_dense_blocks": 5,
+    "num_layers_per_block": 5,
+    "number_of_channels": 10,  # number of channels in DenseNet
     "save_dir": "./densenet_with_global_mousebrain_cord_exps_new",
     "learning_rate": 2e-4,
-    "accum_steps" : 2,
+    "accum_steps": 2,
     "channels": "image",
-    "n_heads": 4, 
-    "max_steps": 300000, # max micro steps, loss update only every accum steps 
-    "val_interval": 500, # countet in global steps 
-    "save_interval": 1000, # countet in global steps 
+    "n_heads": 4,
+    "max_steps": 300000,  # max micro steps, loss update only every accum steps
+    "val_interval": 500,  # countet in global steps
+    "save_interval": 1000,  # countet in global steps
     "num_val_batches": 1000,
-    "alpha": 0.95, #balance between losses
+    "alpha": 0.95,  # balance between losses
     "early_stopping_start": 50000,
 }
+
+
 # ---- DDP setup ----
 def setup_ddp():
     """Initialized Distributed Data Parallel Environment"""
     dist.init_process_group(
         backend="nccl",
-        timeout=timedelta(hours=2),   
+        timeout=timedelta(hours=2),
     )
     local_rank = int(os.environ["LOCAL_RANK"])
     torch.cuda.set_device(local_rank)
-    # set seeds so that each gpu has differebt seeds and random choise in dataloader draws different patches 
+    # set seeds so that each gpu has differebt seeds and random choise in dataloader draws different patches
     seed = 42 + local_rank
     random.seed(seed)
     np.random.seed(seed)
     torch.manual_seed(seed)
     torch.cuda.manual_seed_all(seed)
-    
+
     return local_rank
+
 
 def cleanup_ddp():
     dist.destroy_process_group()
+
+
 # ---- EARLY STOPPING CLASS ----
 class EarlyStopping:
-    def __init__(self, patience=15, min_delta=0.0,start_step=0):
+    def __init__(self, patience=15, min_delta=0.0, start_step=0):
         self.patience = patience
         self.min_delta = min_delta
-        self.best_loss = float('inf')
+        self.best_loss = float("inf")
         self.counter = 0
         self.stop = False
         self.start_step = start_step
 
-    def step(self, val_loss,global_step):
+    def step(self, val_loss, global_step):
         if global_step < self.start_step:
             return False
         if val_loss < self.best_loss - self.min_delta:
             self.best_loss = val_loss
             self.counter = 0
-            return True #improvement
+            return True  # improvement
         else:
             self.counter += 1
 
@@ -84,12 +92,14 @@ class EarlyStopping:
             self.stop = True
 
         return False
+
+
 # ---- TRAIN FUNCTION ----
 def train():
 
     # DDP Setup
     local_rank = setup_ddp()
-    is_main_process = (local_rank == 0) # only rank 0 loggt/saves
+    is_main_process = local_rank == 0  # only rank 0 loggt/saves
 
     device = torch.device(f"cuda:{local_rank}")
     torch.backends.cudnn.benchmark = True
@@ -100,30 +110,35 @@ def train():
         wandb.init(
             project="3D_sparse_sampling_inpainting",
             job_type="training_densenet_mousebrain",
-            config=config 
+            config=config,
         )
 
     data_root = config["data_root"]
-    
+
     # Prepare Data
     train_loader, val_loader, _, _ = load_and_process_data(
         data_root=data_root,
         batch_size=config["batch_size"],
         mode="dense_global_cord",
-        total_training_steps=config["max_steps"]
+        total_training_steps=config["max_steps"],
     )
 
-    early_stopping = EarlyStopping(patience=10, min_delta=1e-5,start_step=config["early_stopping_start"])
+    early_stopping = EarlyStopping(
+        patience=10, min_delta=1e-5, start_step=config["early_stopping_start"]
+    )
 
     model = DenseNet_with_global_cord(
         num_dense_blocks=config["num_dense_blocks"],
         num_layers_per_block=config["num_layers_per_block"],
         channels=config["channels"],
         number_of_channels=config["number_of_channels"],
-        n_heads=config["n_heads"]
+        n_heads=config["n_heads"],
     ).to(device)
-    #load existing weights 
-    ckpt = torch.load("/home/rishabh/Desktop/3D_sparse_sampling_inpainting/densenet_with_global_cord_exps_new/best_model.pth", map_location="cpu")
+    # load existing weights
+    ckpt = torch.load(
+        "/home/rishabh/Desktop/3D_sparse_sampling_inpainting/densenet_with_global_cord_exps_new/best_model.pth",
+        map_location="cpu",
+    )
     old = ckpt["model"]
 
     model_dict = model.state_dict()
@@ -147,44 +162,47 @@ def train():
 
         # ===== FINAL LAYER =====
         if k == "final_conv.weight" or k == "final_conv.bias":
-            continue  # dont load final layer 
+            continue  # dont load final layer
 
         # ===== NORMAL CASE =====
         if model_dict[k].shape == v.shape:
             new_state[k] = v
 
     model.load_state_dict(new_state, strict=False)
-    model = DDP(model, device_ids=[local_rank], output_device=local_rank)   
+    model = DDP(model, device_ids=[local_rank], output_device=local_rank)
     # decay=0.999 means we average over roughly the last 1000 steps
-    ema = EMA(model.module, decay=0.999) 
+    ema = EMA(model.module, decay=0.999)
 
-    
     optimizer = optim.AdamW(model.parameters(), lr=config["learning_rate"])
     old_max_steps = 150000
     train_scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
-        optimizer=optimizer,
-        T_max= old_max_steps // config["accum_steps"],
-        eta_min=1e-7
+        optimizer=optimizer, T_max=old_max_steps // config["accum_steps"], eta_min=1e-7
     )
-    
+
     l1_loss = nn.L1Loss()
     ssim_loss = SSIMLoss(spatial_dims=3, data_range=1.0)
-    alpha=config["alpha"]
+    alpha = config["alpha"]
 
-    scaler = torch.amp.GradScaler('cuda')
+    scaler = torch.amp.GradScaler("cuda")
 
     # ---- THE TRAINING LOOP ----
     train_iter = iter(train_loader)
-    global_step = 0 #steps with loss updates 
-    step = 0    #microsteps that uses accumulisation
-    last_val_step = -1  #needed to make sure that validatio isnt calced mutliple times  
-    last_check_step =-1 #needed to make sure that checking point isnt calced mutliple times  
+    global_step = 0  # steps with loss updates
+    step = 0  # microsteps that uses accumulisation
+    last_val_step = -1  # needed to make sure that validatio isnt calced mutliple times
+    last_check_step = (
+        -1
+    )  # needed to make sure that checking point isnt calced mutliple times
     running_loss = 0.0
     accum_steps = config["accum_steps"]
 
     model.train()
 
-    pbar = tqdm(total=config["max_steps"]// accum_steps, desc="Training", disable=not is_main_process)
+    pbar = tqdm(
+        total=config["max_steps"] // accum_steps,
+        desc="Training",
+        disable=not is_main_process,
+    )
 
     while step < config["max_steps"]:
 
@@ -197,21 +215,21 @@ def train():
 
         patch = batch[0].to(device)
         gt = batch[1].to(device)
-        gVol = batch [2].to(device)
+        gVol = batch[2].to(device)
 
         with torch.amp.autocast("cuda"):
-            pred = model(patch,gVol)
+            pred = model(patch, gVol)
             l1 = l1_loss(pred, gt)
         ssim = ssim_loss(pred.float(), gt.float())  # outside AMP
-        raw_loss = alpha*l1 + (1-alpha)*ssim
+        raw_loss = alpha * l1 + (1 - alpha) * ssim
         loss = raw_loss / accum_steps
         scaler.scale(loss).backward()
-        
+
         # update only accumulting steps (global steps)
         if (step + 1) % accum_steps == 0:
             scaler.unscale_(optimizer)
 
-             # CHECK GRADIENTS
+            # CHECK GRADIENTS
             total_norm = torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
             if torch.isfinite(total_norm):
                 scaler.step(optimizer)
@@ -234,7 +252,6 @@ def train():
 
         step += 1
 
-
         # ------------------
         # OPTIMIZER STEP + LOGGING (only every accum steps)
         # ------------------
@@ -246,18 +263,24 @@ def train():
             if is_main_process:
                 pbar.set_postfix(loss=avg_loss)
                 pbar.update(1)
-                wandb.log({
-                    "train/loss": avg_loss,
-                    "lr": train_scheduler.get_last_lr()[0],
-                    "step": global_step
-                })
+                wandb.log(
+                    {
+                        "train/loss": avg_loss,
+                        "lr": train_scheduler.get_last_lr()[0],
+                        "step": global_step,
+                    }
+                )
 
             running_loss = 0.0
 
         # ------------------
         # VALIDATION
         # ------------------
-        if global_step > 0 and global_step % config["val_interval"] == 0 and global_step != last_val_step:
+        if (
+            global_step > 0
+            and global_step % config["val_interval"] == 0
+            and global_step != last_val_step
+        ):
 
             last_val_step = global_step
 
@@ -267,8 +290,7 @@ def train():
 
             if is_main_process:
                 raw_model_state = {
-                    k: v.cpu().clone()
-                    for k, v in model.module.state_dict().items()
+                    k: v.cpu().clone() for k, v in model.module.state_dict().items()
                 }
             # Apply EMA weights on ALL GPUs (important for correct evaluation)
             ema.apply_shadow(model.module)
@@ -277,13 +299,13 @@ def train():
             val_iter = iter(val_loader)
 
             val_range = range(config["num_val_batches"])
-            
+
             # create progressbar for validation
             if is_main_process:
                 val_range = tqdm(
-                    val_range, 
-                    desc="Validation", 
-                    leave=False  # removes bar after validation 
+                    val_range,
+                    desc="Validation",
+                    leave=False,  # removes bar after validation
                 )
 
             with torch.no_grad():
@@ -303,12 +325,12 @@ def train():
 
                     val_patch = val_batch[0].to(device)
                     val_gt = val_batch[1].to(device)
-                    val_gVol  = val_batch[2].to(device)
+                    val_gVol = val_batch[2].to(device)
 
                     with torch.amp.autocast("cuda"):
-                        val_pred = model(val_patch,val_gVol)
+                        val_pred = model(val_patch, val_gVol)
                         val_l1 = l1_loss(val_pred, val_gt)
-                    
+
                     val_ssim = ssim_loss(val_pred.float(), val_gt.float())
                     val_loss = alpha * val_l1 + (1 - alpha) * val_ssim
 
@@ -316,8 +338,7 @@ def train():
 
             # Reduce validation loss across GPUs
             local_val = torch.tensor(
-                np.mean(val_losses) if len(val_losses) > 0 else 0.0,
-                device=device
+                np.mean(val_losses) if len(val_losses) > 0 else 0.0, device=device
             )
 
             dist.all_reduce(local_val, op=dist.ReduceOp.SUM)
@@ -329,25 +350,25 @@ def train():
             # -----------------------------
             if is_main_process:
 
-                wandb.log({
-                    "val/loss": avg_val,
-                    "step": global_step
-                })
+                wandb.log({"val/loss": avg_val, "step": global_step})
 
                 print(f"Step {global_step} | Val Loss (EMA): {avg_val:.6f}")
 
-                is_best = early_stopping.step(avg_val,global_step)
+                is_best = early_stopping.step(avg_val, global_step)
                 if is_best:
                     save_path = f"{config['save_dir']}/best_model.pth"
 
-                    torch.save({
-                        "step": global_step,
-                        "best_val_loss": avg_val,
-                        "model": raw_model_state,
-                        "ema_model": ema.state_dict(),
-                        "optimizer": optimizer.state_dict(),
-                        "scheduler": train_scheduler.state_dict(),
-                    }, save_path)
+                    torch.save(
+                        {
+                            "step": global_step,
+                            "best_val_loss": avg_val,
+                            "model": raw_model_state,
+                            "ema_model": ema.state_dict(),
+                            "optimizer": optimizer.state_dict(),
+                            "scheduler": train_scheduler.state_dict(),
+                        },
+                        save_path,
+                    )
 
                     print(f"New best model saved at step {global_step}")
 
@@ -357,14 +378,9 @@ def train():
             model.train()
 
             # Broadcast stop signal from rank 0
-            stop_training = (
-                early_stopping.stop if is_main_process else False
-            )
+            stop_training = early_stopping.stop if is_main_process else False
 
-            stop_flag = torch.tensor(
-                int(stop_training),
-                device=device
-            )
+            stop_flag = torch.tensor(int(stop_training), device=device)
 
             dist.broadcast(stop_flag, src=0)
 
@@ -383,47 +399,58 @@ def train():
         # ------------------
         # CHECKPOINT
         # ------------------
-        if global_step > 0 and global_step % config["save_interval"] == 0 and is_main_process and global_step != last_check_step: # is true with global_step = 0
-            last_check_step =global_step
+        if (
+            global_step > 0
+            and global_step % config["save_interval"] == 0
+            and is_main_process
+            and global_step != last_check_step
+        ):  # is true with global_step = 0
+            last_check_step = global_step
             checkpoint_model_state = {
-                    k: v.cpu().clone()
-                    for k, v in model.module.state_dict().items()
-                }
+                k: v.cpu().clone() for k, v in model.module.state_dict().items()
+            }
             ema.apply_shadow(model.module)
             save_path = f"{config['save_dir']}/model_step{global_step}.pth"
-            torch.save({
-                "step": global_step,
-                "model": checkpoint_model_state,
-                "ema_model": ema.state_dict(),
-                "optimizer": optimizer.state_dict(),
-                "scheduler": train_scheduler.state_dict(),
-            }, save_path)
+            torch.save(
+                {
+                    "step": global_step,
+                    "model": checkpoint_model_state,
+                    "ema_model": ema.state_dict(),
+                    "optimizer": optimizer.state_dict(),
+                    "scheduler": train_scheduler.state_dict(),
+                },
+                save_path,
+            )
             ema.restore(model.module)
     # Final Safe
     if is_main_process:
         final_model_state = {
-            k: v.cpu().clone()
-            for k, v in model.module.state_dict().items()
+            k: v.cpu().clone() for k, v in model.module.state_dict().items()
         }
         pbar.close()
         save_path = f"{config['save_dir']}/model_final.pth"
-        torch.save({
-            "step": global_step,
-            "model": final_model_state,
-            "ema_model": ema.state_dict(),
-            "optimizer": optimizer.state_dict(),
-            "scheduler": train_scheduler.state_dict(),
-        }, save_path)
+        torch.save(
+            {
+                "step": global_step,
+                "model": final_model_state,
+                "ema_model": ema.state_dict(),
+                "optimizer": optimizer.state_dict(),
+                "scheduler": train_scheduler.state_dict(),
+            },
+            save_path,
+        )
         print("Saved final model. Training finished.")
         wandb.finish()
-        
+
     cleanup_ddp()
+
+
 if __name__ == "__main__":
     train()
 
 
 # run with tmux:
-#tmux 
-#torchrun --nproc_per_node=2 train_densenet_with_global_mousebrain_cord.py
+# tmux
+# torchrun --nproc_per_node=2 train_densenet_with_global_mousebrain_cord.py
 
-#add the end pkill -f wandb if used tmux
+# add the end pkill -f wandb if used tmux

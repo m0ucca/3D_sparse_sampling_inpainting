@@ -1,8 +1,9 @@
+import re
 from pathlib import Path
-from PIL import Image, ImageDraw, ImageFont
+
 import imageio.v2 as imageio
 import numpy as np
-import re
+from PIL import Image, ImageDraw, ImageFont
 
 # =====================================================
 # ANPASSEN
@@ -12,7 +13,7 @@ import re
 root_folder = Path(
     "/home/rishabh/Desktop/3D_sparse_sampling_inpainting/inference/c002_B_subvol_006"
 )
-#"/home/rishabh/Desktop/3D_sparse_sampling_inpainting/Data_creation/c002_B_subvol_006_sparse5"
+# "/home/rishabh/Desktop/3D_sparse_sampling_inpainting/Data_creation/c002_B_subvol_006_sparse5"
 seconds_per_frame = 0.2
 fps = 1 / seconds_per_frame
 
@@ -54,17 +55,11 @@ for image_folder in sorted(root_folder.iterdir()):
     counter_video = root_folder / f"{image_folder.name}_z_counter.mp4"
 
     writer_images = imageio.get_writer(
-        image_video,
-        fps=fps,
-        codec="libx264",
-        macro_block_size=1
+        image_video, fps=fps, codec="libx264", macro_block_size=1
     )
 
     writer_counter = imageio.get_writer(
-        counter_video,
-        fps=fps,
-        codec="libx264",
-        macro_block_size=1
+        counter_video, fps=fps, codec="libx264", macro_block_size=1
     )
 
     for img_path in images:
@@ -77,11 +72,7 @@ for image_folder in sorted(root_folder.iterdir()):
 
         if img.size != (out_width, out_height):
 
-            padded = Image.new(
-                "RGB",
-                (out_width, out_height),
-                color="black"
-            )
+            padded = Image.new("RGB", (out_width, out_height), color="black")
 
             padded.paste(img, (0, 0))
             img = padded
@@ -92,11 +83,7 @@ for image_folder in sorted(root_folder.iterdir()):
         # Countervideo
         # =====================================================
 
-        canvas = Image.new(
-            "RGB",
-            (counter_size, counter_size),
-            color="white"
-        )
+        canvas = Image.new("RGB", (counter_size, counter_size), color="white")
 
         draw = ImageDraw.Draw(canvas)
 

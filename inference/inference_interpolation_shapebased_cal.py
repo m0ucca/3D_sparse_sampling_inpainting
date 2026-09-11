@@ -8,18 +8,19 @@ Reference:
     IEEE Transactions on Medical Imaging, 15(6), 881–892.
 """
 
-import numpy as np
-from scipy.ndimage import distance_transform_edt
-from tqdm import tqdm
 import argparse
-import h5py
-from skimage.metrics import structural_similarity as ssim
-from scipy.ndimage import gaussian_laplace
 import json
-from pathlib import Path
 from concurrent.futures import ProcessPoolExecutor
 from itertools import repeat
+from pathlib import Path
+
+import h5py
+import numpy as np
 import pandas as pd
+from scipy.ndimage import distance_transform_edt, gaussian_laplace
+from skimage.metrics import structural_similarity as ssim
+from tqdm import tqdm
+
 
 def quantize_slice(slice_float: np.ndarray) -> np.ndarray:
     """
@@ -166,9 +167,7 @@ def reconstruct_slice_sba(
 
 
 def interpolate_between_slices(
-    slice_start: np.ndarray,
-    slice_end: np.ndarray,
-    num_intermediate: int
+    slice_start: np.ndarray, slice_end: np.ndarray, num_intermediate: int
 ):
     """
     Interpolates missing slices between two known slices.
@@ -182,18 +181,9 @@ def interpolate_between_slices(
         Array of shape (num_intermediate,H,W)
     """
     print(f"computing first distance transform", flush=True)
-    sdt_start = compute_signed_distance(
-        lift_slice(
-            quantize_slice(slice_start)
-        )
-    )
+    sdt_start = compute_signed_distance(lift_slice(quantize_slice(slice_start)))
 
-    sdt_end = compute_signed_distance(
-        lift_slice(
-            quantize_slice(slice_end)
-        )
-    )
-
+    sdt_end = compute_signed_distance(lift_slice(quantize_slice(slice_end)))
 
     interpolated = []
 
@@ -201,16 +191,13 @@ def interpolate_between_slices(
 
         alpha = i / (num_intermediate + 1)
 
-        new_slice = reconstruct_slice_sba(
-            sdt_start,
-            sdt_end,
-            alpha
-        )
+        new_slice = reconstruct_slice_sba(sdt_start, sdt_end, alpha)
 
         interpolated.append(new_slice)
 
-
     return np.stack(interpolated, axis=0)
+
+
 def reconstruct_volume(volume, stride=5):
 
     D, H, W = volume.shape
@@ -219,67 +206,46 @@ def reconstruct_volume(volume, stride=5):
 
     known_indices = list(range(0, D, stride))
 
-
-    # copy known slices 
+    # copy known slices
     for z in known_indices:
         output[z] = volume[z]
-
 
     # first STD
     z0 = known_indices[0]
 
-    sdt_start = compute_signed_distance(
-        lift_slice(
-            quantize_slice(volume[z0])
-        )
-    )
+    sdt_start = compute_signed_distance(lift_slice(quantize_slice(volume[z0])))
 
-
-    for idx in tqdm(
-        range(len(known_indices)-1),
-        desc="Reconstructing volume"
-    ):
+    for idx in tqdm(range(len(known_indices) - 1), desc="Reconstructing volume"):
 
         z0 = known_indices[idx]
-        z1 = known_indices[idx+1]
+        z1 = known_indices[idx + 1]
 
+        # next STD only calcualted once
+        sdt_end = compute_signed_distance(lift_slice(quantize_slice(volume[z1])))
 
-        # next STD only calcualted once 
-        sdt_end = compute_signed_distance(
-            lift_slice(
-                quantize_slice(volume[z1])
-            )
-        )
-
-
-        # get missing slcies 
+        # get missing slcies
         for i in range(1, stride):
 
             alpha = i / stride
 
-            output[z0+i] = reconstruct_slice_sba(
-                sdt_start,
-                sdt_end,
-                alpha
-            )
+            output[z0 + i] = reconstruct_slice_sba(sdt_start, sdt_end, alpha)
 
-
-        # end std becomes start std 
+        # end std becomes start std
         sdt_start = sdt_end
 
-
     return output
+
+
 # =========================================================
 # METRICS
 # =========================================================
 
-def psnr(gt,pred):
 
-    mse=np.mean((gt-pred)**2)
+def psnr(gt, pred):
 
-    return 10*np.log10(
-        1**2/(mse+1e-8)
-    )
+    mse = np.mean((gt - pred) ** 2)
+
+    return 10 * np.log10(1**2 / (mse + 1e-8))
 
 
 def ssim_3d(gt, pred):
@@ -288,24 +254,19 @@ def ssim_3d(gt, pred):
 
     for z in range(gt.shape[0]):
 
-
-        scores.append(
-            ssim(
-                gt[z],
-                pred[z],
-                data_range=1
-            )
-        )
+        scores.append(ssim(gt[z], pred[z], data_range=1))
 
     return float(np.mean(scores))
 
 
-def hfen_3d(gt,pred,sigma=1.5):
+def hfen_3d(gt, pred, sigma=1.5):
 
-    gt_log=gaussian_laplace(gt,sigma)
-    pred_log=gaussian_laplace(pred,sigma)
+    gt_log = gaussian_laplace(gt, sigma)
+    pred_log = gaussian_laplace(pred, sigma)
 
-    return np.linalg.norm(gt_log-pred_log)/(np.linalg.norm(gt_log)+1e-8)
+    return np.linalg.norm(gt_log - pred_log) / (np.linalg.norm(gt_log) + 1e-8)
+
+
 # =========================================================
 # PROCESS VOLUME
 # =========================================================
@@ -320,59 +281,61 @@ def process_volume(volume_path, args):
 
     h_out = reconstruct_volume(h, stride=args.step)
     print(f"{volume_id}: calculating values for H", flush=True)
-    psnr_h=psnr(h,h_out)
-    ssim_h=ssim_3d(h,h_out)
-    hfen_h=hfen_3d(h,h_out)
-    del h,h_out
+    psnr_h = psnr(h, h_out)
+    ssim_h = ssim_3d(h, h_out)
+    hfen_h = hfen_3d(h, h_out)
+    del h, h_out
 
     print(f"{volume_id}: start E reconstruction", flush=True)
 
     e_out = reconstruct_volume(e, stride=args.step)
     print(f"{volume_id}: calculating values for E", flush=True)
-    psnr_e=psnr(e,e_out)
-    ssim_e=ssim_3d(e,e_out)
-    hfen_e=hfen_3d(e,e_out)
-    del e,e_out
+    psnr_e = psnr(e, e_out)
+    ssim_e = ssim_3d(e, e_out)
+    hfen_e = hfen_3d(e, e_out)
+    del e, e_out
     print(f"{volume_id}: finished", flush=True)
     psnr_mean = (psnr_h + psnr_e) / 2
     ssim_mean = (ssim_h + ssim_e) / 2
     hfen_mean = (hfen_h + hfen_e) / 2
     print(
-    f"[{volume_id}] "
-    f"PSNR(H/E/Mean): {psnr_h:.2f} / {psnr_e:.2f} / {psnr_mean:.2f} | "
-    f"SSIM(H/E/Mean): {ssim_h:.4f} / {ssim_e:.4f} / {ssim_mean:.4f} | "
-    f"HFEN(H/E/Mean): {hfen_h:.4f} / {hfen_e:.4f} / {hfen_mean:.4f}",
-    flush=True)
+        f"[{volume_id}] "
+        f"PSNR(H/E/Mean): {psnr_h:.2f} / {psnr_e:.2f} / {psnr_mean:.2f} | "
+        f"SSIM(H/E/Mean): {ssim_h:.4f} / {ssim_e:.4f} / {ssim_mean:.4f} | "
+        f"HFEN(H/E/Mean): {hfen_h:.4f} / {hfen_e:.4f} / {hfen_mean:.4f}",
+        flush=True,
+    )
     return {
         "volume_id": volume_id,
-
         "psnr_h": psnr_h,
         "ssim_h": ssim_h,
         "hfen_h": hfen_h,
-
         "psnr_e": psnr_e,
         "ssim_e": ssim_e,
         "hfen_e": hfen_e,
-
         "psnr_mean": psnr_mean,
         "ssim_mean": ssim_mean,
         "hfen_mean": hfen_mean,
     }
+
+
 # =========================================================
 # MAIN
 # =========================================================
 def load_volume(path):
-    with h5py.File(path,"r") as f:
+    with h5py.File(path, "r") as f:
 
         h = f["H"][:].astype(np.float32)
         e = f["E"][:].astype(np.float32)
     return h, e
+
+
 def main():
 
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "--selection",
-        default="/home/rishabh/Desktop/3D_sparse_sampling_inpainting/Data_creation/INR_selected_volumes.json"
+        default="/home/rishabh/Desktop/3D_sparse_sampling_inpainting/Data_creation/INR_selected_volumes.json",
     )
 
     parser.add_argument(
@@ -381,34 +344,20 @@ def main():
         default=5,
         help="Sampling interval",
     )
-    parser.add_argument(
-        "--output_dir",
-        default="./results"
-    )
+    parser.add_argument("--output_dir", default="./results")
 
-    parser.add_argument(
-        "--num_workers",
-        type=int,
-        default=3
-    )
+    parser.add_argument("--num_workers", type=int, default=3)
 
     args = parser.parse_args()
     with open(args.selection) as f:
         selection = json.load(f)
 
-    volume_paths = [
-        Path(item["path"])
-        for item in selection["selection"]
-    ]
+    volume_paths = [Path(item["path"]) for item in selection["selection"]]
     with ProcessPoolExecutor(max_workers=args.num_workers) as executor:
         results = list(
             tqdm(
-                executor.map(
-                    process_volume,
-                    volume_paths,
-                    repeat(args)
-                ),
-                total=len(volume_paths)
+                executor.map(process_volume, volume_paths, repeat(args)),
+                total=len(volume_paths),
             )
         )
     # =====================================================
@@ -417,25 +366,26 @@ def main():
     output_dir = Path(args.output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
     df = pd.DataFrame(results)
-    df.to_parquet(
-        output_dir / f"results_ShapeInterpolation.parquet",
-        index=False
-    )
-    df.to_csv(
-        output_dir / f"results_ShapeInterpolation.csv",
-        index=False
-    )
+    df.to_parquet(output_dir / f"results_ShapeInterpolation.parquet", index=False)
+    df.to_csv(output_dir / f"results_ShapeInterpolation.csv", index=False)
 
     summary = {}
 
-
     for metric in [
-            "psnr_h", "psnr_e", "psnr_mean",
-            "ssim_h", "ssim_e", "ssim_mean",
-            "hfen_h", "hfen_e", "hfen_mean"]:
+        "psnr_h",
+        "psnr_e",
+        "psnr_mean",
+        "ssim_h",
+        "ssim_e",
+        "ssim_mean",
+        "hfen_h",
+        "hfen_e",
+        "hfen_mean",
+    ]:
 
         summary[f"{metric}_mean"] = float(df[metric].mean())
         summary[f"{metric}_std"] = float(df[metric].std())
+
     def print_summary(name):
 
         print(f"\n=== {name} ===")
@@ -451,15 +401,20 @@ def main():
         print(f"HFEN : {summary[f'hfen_e_mean']:.4f} ± {summary[f'hfen_e_std']:.4f}")
 
         print("\nMean (H+E)")
-        print(f"PSNR : {summary[f'psnr_mean_mean']:.2f} ± {summary[f'psnr_mean_std']:.2f}")
-        print(f"SSIM : {summary[f'ssim_mean_mean']:.4f} ± {summary[f'ssim_mean_std']:.4f}")
-        print(f"HFEN : {summary[f'hfen_mean_mean']:.4f} ± {summary[f'hfen_mean_std']:.4f}")
+        print(
+            f"PSNR : {summary[f'psnr_mean_mean']:.2f} ± {summary[f'psnr_mean_std']:.2f}"
+        )
+        print(
+            f"SSIM : {summary[f'ssim_mean_mean']:.4f} ± {summary[f'ssim_mean_std']:.4f}"
+        )
+        print(
+            f"HFEN : {summary[f'hfen_mean_mean']:.4f} ± {summary[f'hfen_mean_std']:.4f}"
+        )
+
     print_summary("ShapeInterpolation")
     with open(output_dir / "summary_ShapeInterpolation.json", "w") as f:
         json.dump(summary, f, indent=4)
 
 
-
 if __name__ == "__main__":
     main()
-

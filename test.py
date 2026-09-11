@@ -1,8 +1,9 @@
+import json
+
+import h5py
 import numpy as np
 import torch
 import torch.nn.functional as F
-import h5py
-import json
 
 # ============================================================
 # PATHS
@@ -31,6 +32,7 @@ halo_z, halo_y, halo_x = 30, 26, 26
 # REDEGRADER
 # ============================================================
 
+
 class DepthDependentRedegradation(torch.nn.Module):
 
     def __init__(self, psfs, depths):
@@ -44,7 +46,6 @@ class DepthDependentRedegradation(torch.nn.Module):
 
         self.num_depths, self.pz, self.ky, self.kx = psfs.shape
         self.half_pz = self.pz // 2
-
 
     def forward(self, pred, global_z_start, halo_z, halo_y, halo_x):
 
@@ -71,49 +72,25 @@ class DepthDependentRedegradation(torch.nn.Module):
         pad_x0 = max(0, rx0 - crop_x0)
         pad_x1 = max(0, rx1 - (X - crop_x1))
 
-        redegraded = pred.new_zeros(
-            (
-                B,
-                C,
-                out_z,
-                crop_y1 - crop_y0,
-                crop_x1 - crop_x0
-            )
-        )
+        redegraded = pred.new_zeros((B, C, out_z, crop_y1 - crop_y0, crop_x1 - crop_x0))
 
         for b in range(B):
 
-            local_z = torch.arange(
-                Z,
-                device=pred.device,
-                dtype=self.depths.dtype
-            )
+            local_z = torch.arange(Z, device=pred.device, dtype=self.depths.dtype)
 
-            abs_z = (
-                local_z +
-                global_z_start[b].to(self.depths.dtype)
-            )
+            abs_z = local_z + global_z_start[b].to(self.depths.dtype)
 
-            depth_idx = (
-                abs_z[:, None] -
-                self.depths[None, :]
-            ).abs().argmin(dim=1)
+            depth_idx = (abs_z[:, None] - self.depths[None, :]).abs().argmin(dim=1)
 
             for t in range(self.pz):
 
                 shift = t - self.half_pz
 
-                src_z = torch.arange(
-                    Z,
-                    device=pred.device
-                )
+                src_z = torch.arange(Z, device=pred.device)
 
                 dst_z = src_z + shift
 
-                keep = (
-                    (dst_z >= z0) &
-                    (dst_z < z1)
-                )
+                keep = (dst_z >= z0) & (dst_z < z1)
 
                 if not torch.any(keep):
                     continue
@@ -125,73 +102,29 @@ class DepthDependentRedegradation(torch.nn.Module):
 
                 n = src_idx.numel()
 
-                kernel = (
-                    self.psfs[depth_idx[src_idx], t]
-                    .flip([-2, -1])
-                )
+                kernel = self.psfs[depth_idx[src_idx], t].flip([-2, -1])
 
                 weight = (
-                    kernel
-                    .unsqueeze(0)
+                    kernel.unsqueeze(0)
                     .repeat(C, 1, 1, 1)
-                    .reshape(
-                        C * n,
-                        1,
-                        self.ky,
-                        self.kx
-                    )
+                    .reshape(C * n, 1, self.ky, self.kx)
                 )
 
                 weight = weight.to(pred.dtype)
 
-                planes = pred[
-                    b,
-                    :,
-                    src_idx,
-                    win_y0:win_y1,
-                    win_x0:win_x1
-                ]
+                planes = pred[b, :, src_idx, win_y0:win_y1, win_x0:win_x1]
 
                 if pad_y0 or pad_y1 or pad_x0 or pad_x1:
 
-                    planes = F.pad(
-                        planes,
-                        (
-                            pad_x0,
-                            pad_x1,
-                            pad_y0,
-                            pad_y1
-                        )
-                    )
+                    planes = F.pad(planes, (pad_x0, pad_x1, pad_y0, pad_y1))
 
-                planes = planes.reshape(
-                    1,
-                    C * n,
-                    planes.shape[-2],
-                    planes.shape[-1]
-                )
+                planes = planes.reshape(1, C * n, planes.shape[-2], planes.shape[-1])
 
-                blurred = F.conv2d(
-                    planes,
-                    weight,
-                    padding=0,
-                    groups=C * n
-                )
+                blurred = F.conv2d(planes, weight, padding=0, groups=C * n)
 
-                blurred = blurred.reshape(
-                    C,
-                    n,
-                    blurred.shape[-2],
-                    blurred.shape[-1]
-                )
+                blurred = blurred.reshape(C, n, blurred.shape[-2], blurred.shape[-1])
 
-                redegraded[
-                    b,
-                    :,
-                    dst_idx,
-                    :,
-                    :
-                ] += blurred
+                redegraded[b, :, dst_idx, :, :] += blurred
 
         return redegraded
 
@@ -217,10 +150,7 @@ with h5py.File(DEGRADED_PATH, "r") as f:
     degraded_h = f["H"][:].astype(np.float32)
     degraded_e = f["E"][:].astype(np.float32)
 
-degraded = np.stack(
-    [degraded_h, degraded_e],
-    axis=0
-)
+degraded = np.stack([degraded_h, degraded_e], axis=0)
 
 
 print("GT shape:", gt.shape)
@@ -236,15 +166,9 @@ psfs = np.load(PSF_PATH)
 with open(PSF_PARAMS_PATH, "r") as f:
     psf_params = json.load(f)
 
-depths = np.array(
-    psf_params["depths"],
-    dtype=np.float32
-)
+depths = np.array(psf_params["depths"], dtype=np.float32)
 
-redegrader = DepthDependentRedegradation(
-    psfs,
-    depths
-).to(device)
+redegrader = DepthDependentRedegradation(psfs, depths).to(device)
 
 
 # ============================================================
@@ -264,37 +188,25 @@ x_start = 200
 
 gt_patch = gt[
     :,
-    z_start:z_start + PATCH_Z,
-    y_start:y_start + PATCH_Y,
-    x_start:x_start + PATCH_X
+    z_start : z_start + PATCH_Z,
+    y_start : y_start + PATCH_Y,
+    x_start : x_start + PATCH_X,
 ]
 
 degraded_patch = degraded[
     :,
-    z_start:z_start + PATCH_Z,
-    y_start:y_start + PATCH_Y,
-    x_start:x_start + PATCH_X
+    z_start : z_start + PATCH_Z,
+    y_start : y_start + PATCH_Y,
+    x_start : x_start + PATCH_X,
 ]
 
 
-gt_tensor = (
-    torch.from_numpy(gt_patch)
-    .unsqueeze(0)
-    .to(device)
-)
+gt_tensor = torch.from_numpy(gt_patch).unsqueeze(0).to(device)
 
-degraded_tensor = (
-    torch.from_numpy(degraded_patch)
-    .unsqueeze(0)
-    .to(device)
-)
+degraded_tensor = torch.from_numpy(degraded_patch).unsqueeze(0).to(device)
 
 
-global_z_start = torch.tensor(
-    [z_start],
-    dtype=torch.float32,
-    device=device
-)
+global_z_start = torch.tensor([z_start], dtype=torch.float32, device=device)
 
 
 # ============================================================
@@ -305,23 +217,11 @@ print("\nRunning GT → redegrader...")
 
 with torch.no_grad():
 
-    redegraded = redegrader(
-        gt_tensor,
-        global_z_start,
-        halo_z,
-        halo_y,
-        halo_x
-    )
+    redegraded = redegrader(gt_tensor, global_z_start, halo_z, halo_y, halo_x)
 
 
 # Same crop as training
-degraded_target = degraded_tensor[
-    :,
-    :,
-    halo_z:-halo_z,
-    halo_y:-halo_y,
-    halo_x:-halo_x
-]
+degraded_target = degraded_tensor[:, :, halo_z:-halo_z, halo_y:-halo_y, halo_x:-halo_x]
 
 
 print("Redegraded shape:", redegraded.shape)
@@ -332,17 +232,11 @@ print("Target shape:", degraded_target.shape)
 # METRICS
 # ============================================================
 
-l1 = torch.mean(
-    torch.abs(redegraded - degraded_target)
-)
+l1 = torch.mean(torch.abs(redegraded - degraded_target))
 
-mse = torch.mean(
-    (redegraded - degraded_target) ** 2
-)
+mse = torch.mean((redegraded - degraded_target) ** 2)
 
-psnr = 10 * torch.log10(
-    1.0 / (mse + 1e-10)
-)
+psnr = 10 * torch.log10(1.0 / (mse + 1e-10))
 
 
 print("\n===================================")
@@ -352,7 +246,6 @@ print("===================================")
 print(f"L1:   {l1.item():.6f}")
 print(f"MSE:  {mse.item():.6f}")
 print(f"PSNR: {psnr.item():.2f} dB")
-
 
 
 print("\nSaved:")

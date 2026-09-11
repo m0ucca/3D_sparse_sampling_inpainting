@@ -1,7 +1,8 @@
 import argparse
+
 import h5py
-import numpy as np
 import napari
+import numpy as np
 
 
 def get_slice_indices(center, n):
@@ -11,7 +12,11 @@ def get_slice_indices(center, n):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--path", type=str, default="/media/rishabh/SSD_1/XU2024/test/full/M271_MoE_P620_normalized.h5")
+    parser.add_argument(
+        "--path",
+        type=str,
+        default="/media/rishabh/SSD_1/XU2024/test/full/M271_MoE_P620_normalized.h5",
+    )
     parser.add_argument("--dataset", type=str, default="image")
     parser.add_argument("--n", type=int, default=5)
     parser.add_argument("--scale", type=float, nargs=3, default=(5, 1.1152, 1.1152))
@@ -43,35 +48,20 @@ def main():
 
     sz, sy, sx = args.scale
     half = args.n // 2
-    translate_x= (cx-half)*sx
-    translate_y= (cy-half)*sy
-    translate_z= (cz-half)*sz
-    viewer.add_image(
-        z_slices,
-        scale=args.scale,
-        translate=(translate_z, 0, 0)
-    )
+    translate_x = (cx - half) * sx
+    translate_y = (cy - half) * sy
+    translate_z = (cz - half) * sz
+    viewer.add_image(z_slices, scale=args.scale, translate=(translate_z, 0, 0))
 
-    viewer.add_image(
-        y_slices,
-        scale=args.scale,
-        translate=(0, translate_y, 0)
-    )
+    viewer.add_image(y_slices, scale=args.scale, translate=(0, translate_y, 0))
 
-    viewer.add_image(
-        x_slices,
-        scale=args.scale,
-        translate=(0, 0, translate_x)
-    )
+    viewer.add_image(x_slices, scale=args.scale, translate=(0, 0, translate_x))
 
     napari.run()
-
-
 
 
 if __name__ == "__main__":
     main()
 
-#python view_volume.py --path "/media/rishabh/SSD_1/XU2024/train/downsampled_256/M260_MoE_P60_normalized_downsampled.h5" --n 200 --scale 1 1 1
-#python view_volume.py --path "/media/rishabh/SSD_1/XU2024/test/downsampled_256/M271_MoE_P620_normalized_downsampled.h5" --n 20 --scale 1 1 1
-
+# python view_volume.py --path "/media/rishabh/SSD_1/XU2024/train/downsampled_256/M260_MoE_P60_normalized_downsampled.h5" --n 200 --scale 1 1 1
+# python view_volume.py --path "/media/rishabh/SSD_1/XU2024/test/downsampled_256/M271_MoE_P620_normalized_downsampled.h5" --n 20 --scale 1 1 1

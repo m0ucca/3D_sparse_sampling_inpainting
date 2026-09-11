@@ -1,8 +1,6 @@
-from cloudvolume import CloudVolume
-import numpy as np
 import h5py
-
-
+import numpy as np
+from cloudvolume import CloudVolume
 
 url = "s3://bossdb-open-data/xu2024/M271_MoE_P620/lsfm"
 
@@ -13,7 +11,7 @@ vol = CloudVolume(
     progress=True,
     fill_missing=False,
     use_https=True,
-    secrets=None
+    secrets=None,
 )
 
 print(vol.shape)
@@ -41,8 +39,4 @@ print(slice_xy.dtype)
 
 # speichern
 with h5py.File("M271_lsfm_middle_slice.h5", "w") as f:
-    f.create_dataset(
-        "image",
-        data=slice_xy,
-        compression="gzip"
-    )
+    f.create_dataset("image", data=slice_xy, compression="gzip")

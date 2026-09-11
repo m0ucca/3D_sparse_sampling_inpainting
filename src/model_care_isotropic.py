@@ -1,13 +1,14 @@
-from __future__ import print_function, unicode_literals, absolute_import, division
+from __future__ import (absolute_import, division, print_function,
+                        unicode_literals)
 
 import numpy as np
+from csbdeep.internals.probability import ProbabilisticPrediction
 from scipy.ndimage import zoom
 
-from csbdeep.internals.probability import ProbabilisticPrediction
-from .care_standard import CARE
+from ..data import PadAndCropResizer, PercentileNormalizer
 from ..internals.predict import predict_direct
-from ..data import PercentileNormalizer, PadAndCropResizer
 from ..utils import _raise, axes_check_and_normalize
+from .care_standard import CARE
 
 
 class IsotropicCARE(CARE):
@@ -17,7 +18,15 @@ class IsotropicCARE(CARE):
     (:func:`predict`, :func:`predict_probabilistic`) to do isotropic reconstruction.
     """
 
-    def predict(self, img, axes, factor, normalizer=PercentileNormalizer(), resizer=PadAndCropResizer(), batch_size=8):
+    def predict(
+        self,
+        img,
+        axes,
+        factor,
+        normalizer=PercentileNormalizer(),
+        resizer=PadAndCropResizer(),
+        batch_size=8,
+    ):
         """Apply neural network to raw image for isotropic reconstruction.
 
         See :func:`CARE.predict` for documentation.
@@ -32,10 +41,19 @@ class IsotropicCARE(CARE):
             Reduce this value if out of memory errors occur.
 
         """
-        return self._predict_mean_and_scale(img, axes, factor, normalizer, resizer, batch_size)[0]
+        return self._predict_mean_and_scale(
+            img, axes, factor, normalizer, resizer, batch_size
+        )[0]
 
-
-    def predict_probabilistic(self, img, axes, factor, normalizer=PercentileNormalizer(), resizer=PadAndCropResizer(), batch_size=8):
+    def predict_probabilistic(
+        self,
+        img,
+        axes,
+        factor,
+        normalizer=PercentileNormalizer(),
+        resizer=PadAndCropResizer(),
+        batch_size=8,
+    ):
         """Apply neural network to raw image to predict probability distribution for isotropic restored image.
 
         See :func:`CARE.predict_probabilistic` for documentation.
@@ -50,12 +68,17 @@ class IsotropicCARE(CARE):
             Reduce this value if out of memory errors occur.
 
         """
-        self.config.probabilistic or _raise(ValueError('This is not a probabilistic model.'))
-        mean, scale = self._predict_mean_and_scale(img, axes, factor, normalizer, resizer, batch_size)
+        self.config.probabilistic or _raise(
+            ValueError("This is not a probabilistic model.")
+        )
+        mean, scale = self._predict_mean_and_scale(
+            img, axes, factor, normalizer, resizer, batch_size
+        )
         return ProbabilisticPrediction(mean, scale)
 
-
-    def _predict_mean_and_scale(self, img, axes, factor, normalizer, resizer, batch_size):
+    def _predict_mean_and_scale(
+        self, img, axes, factor, normalizer, resizer, batch_size
+    ):
         """Apply neural network to raw image to restore isotropic resolution.
 
         See :func:`predict` for parameter explanations.
@@ -68,9 +91,9 @@ class IsotropicCARE(CARE):
 
         """
         normalizer, resizer = self._check_normalizer_resizer(normalizer, resizer)
-        axes = axes_check_and_normalize(axes,img.ndim)
-        'Z' in axes or _raise(ValueError())
-        axes_tmp = 'CZ' + axes.replace('Z','').replace('C','')
+        axes = axes_check_and_normalize(axes, img.ndim)
+        "Z" in axes or _raise(ValueError())
+        axes_tmp = "CZ" + axes.replace("Z", "").replace("C", "")
         _permute_axes = self._make_permute_axes(axes, axes_tmp)
         channel = 0
 
@@ -79,34 +102,44 @@ class IsotropicCARE(CARE):
         self.config.n_channel_in == x.shape[channel] or _raise(ValueError())
         np.isscalar(factor) and factor > 0 or _raise(ValueError())
 
-        def scale_z(arr,factor):
-            return zoom(arr,(1,factor,1,1),order=1)
+        def scale_z(arr, factor):
+            return zoom(arr, (1, factor, 1, 1), order=1)
 
         # normalize
-        x = normalizer.before(x,axes_tmp)
+        x = normalizer.before(x, axes_tmp)
 
         # scale z up (second axis)
-        x_scaled = scale_z(x,factor)
+        x_scaled = scale_z(x, factor)
 
         # resize: make (x,y,z) image dimensions divisible by power of 2 to allow downsampling steps in unet
         x_scaled = resizer.before(x_scaled, axes_tmp, self._axes_div_by(axes_tmp))
 
         # move channel to the end (axes_predict semantics)
         x_scaled = np.moveaxis(x_scaled, channel, -1)
-        axes_predict = 'S' + axes_tmp[2:] + 'C'
+        axes_predict = "S" + axes_tmp[2:] + "C"
         channel = -1
 
         # u1: first rotation and prediction
-        x_rot1   = self._rotate(x_scaled, axis=1, copy=False)
-        u_rot1   = predict_direct(self.keras_model, x_rot1, axes_predict, batch_size=batch_size, verbose=0)
-        u1       = self._rotate(u_rot1, -1, axis=1, copy=False)
+        x_rot1 = self._rotate(x_scaled, axis=1, copy=False)
+        u_rot1 = predict_direct(
+            self.keras_model, x_rot1, axes_predict, batch_size=batch_size, verbose=0
+        )
+        u1 = self._rotate(u_rot1, -1, axis=1, copy=False)
 
         # u2: second rotation and prediction
-        x_rot2   = self._rotate(self._rotate(x_scaled, axis=2, copy=False), axis=0, copy=False)
-        u_rot2   = predict_direct(self.keras_model, x_rot2, axes_predict, batch_size=batch_size, verbose=0)
-        u2       = self._rotate(self._rotate(u_rot2, -1, axis=0, copy=False), -1, axis=2, copy=False)
+        x_rot2 = self._rotate(
+            self._rotate(x_scaled, axis=2, copy=False), axis=0, copy=False
+        )
+        u_rot2 = predict_direct(
+            self.keras_model, x_rot2, axes_predict, batch_size=batch_size, verbose=0
+        )
+        u2 = self._rotate(
+            self._rotate(u_rot2, -1, axis=0, copy=False), -1, axis=2, copy=False
+        )
 
-        n_channel_predicted = self.config.n_channel_out * (2 if self.config.probabilistic else 1)
+        n_channel_predicted = self.config.n_channel_out * (
+            2 if self.config.probabilistic else 1
+        )
         u_rot1.shape[channel] == n_channel_predicted or _raise(ValueError())
         u_rot2.shape[channel] == n_channel_predicted or _raise(ValueError())
 
@@ -120,21 +153,25 @@ class IsotropicCARE(CARE):
         u2 = resizer.after(u2, axes_tmp)
 
         # combine u1 & u2
-        mean1, scale1 = self._mean_and_scale_from_prediction(u1,axis=channel)
-        mean2, scale2 = self._mean_and_scale_from_prediction(u2,axis=channel)
+        mean1, scale1 = self._mean_and_scale_from_prediction(u1, axis=channel)
+        mean2, scale2 = self._mean_and_scale_from_prediction(u2, axis=channel)
         # avg = lambda u1,u2: (u1+u2)/2 # arithmetic mean
-        avg = lambda u1,u2: np.sqrt(np.maximum(u1,0)*np.maximum(u2,0)) # geometric mean
-        mean, scale = avg(mean1,mean2), None
+        avg = lambda u1, u2: np.sqrt(
+            np.maximum(u1, 0) * np.maximum(u2, 0)
+        )  # geometric mean
+        mean, scale = avg(mean1, mean2), None
         if self.config.probabilistic:
-            scale = np.maximum(scale1,scale2)
+            scale = np.maximum(scale1, scale2)
 
-        if normalizer.do_after and self.config.n_channel_in==self.config.n_channel_out:
+        if (
+            normalizer.do_after
+            and self.config.n_channel_in == self.config.n_channel_out
+        ):
             mean, scale = normalizer.after(mean, scale, axes_tmp)
 
-        mean, scale = _permute_axes(mean,undo=True), _permute_axes(scale,undo=True)
+        mean, scale = _permute_axes(mean, undo=True), _permute_axes(scale, undo=True)
 
         return mean, scale
-
 
     @staticmethod
     def _rotate(arr, k=1, axis=1, copy=True):
@@ -157,4 +194,3 @@ class IsotropicCARE(CARE):
 
         res = np.rollaxis(res, -1, axis)
         return res
-

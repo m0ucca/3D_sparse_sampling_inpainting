@@ -1,18 +1,14 @@
-
-
-
+import h5py
+import matplotlib.pyplot as plt
 import microsim.schema as ms
+import napari
+import numpy as np
+import psfmodels as psfm
+import xarray as xr
+from matplotlib.colors import PowerNorm
+from microsim.schema.dimensions import Axis
 from microsim.schema.space import ShapeScaleSpace
 from scipy.signal import fftconvolve
-import psfmodels as psfm
-import matplotlib.pyplot as plt
-from matplotlib.colors import PowerNorm
-import numpy as np
-import h5py
-import xarray as xr
-from microsim.schema.dimensions import Axis
-import napari
-from microsim.schema.space import ShapeScaleSpace
 
 # ==========================================================
 # LOAD NORMALIZED VOLUME
@@ -29,18 +25,13 @@ x_size = 255
 with h5py.File(path, "r") as f:
     print(f.keys())
 
-    gt = f["H"][
-        400:400+z_size,
-        250:250+y_size,
-        400:400+x_size
-    ]
+    gt = f["H"][400 : 400 + z_size, 250 : 250 + y_size, 400 : 400 + x_size]
 
 
 print("GT shape:", gt.shape)
 print("range:", gt.min(), gt.max())
-voxel_xy = 0.896 # µm
-voxel_z  = 0.896     # µm
-
+voxel_xy = 0.896  # µm
+voxel_z = 0.896  # µm
 
 
 gt = gt.astype(np.float32)
@@ -61,16 +52,16 @@ wvl (float):    emission wavelength (microns) [default: 0.6]
 NA (float):     numerical aperture [default: 1.4]
 """
 water_lens = {
-    'ni0': 1.56, # immersion medium RI design value
-    'ni': 1.56,  # immersion medium RI experimental value
-    'ns': 1.35,  # specimen refractive index
-    'tg': 0, # microns, coverslip thickness
-    'tg0': 0 # microns, coverslip thickness design value
+    "ni0": 1.56,  # immersion medium RI design value
+    "ni": 1.56,  # immersion medium RI experimental value
+    "ns": 1.35,  # specimen refractive index
+    "tg": 0,  # microns, coverslip thickness
+    "tg0": 0,  # microns, coverslip thickness design value
 }
-ex_lens = {**water_lens, 'NA': 0.28}
-ex_wvl = 0.638 
-em_lens = {**water_lens, 'NA': 0.62}
-em_wvl = 0.721 
+ex_lens = {**water_lens, "NA": 0.28}
+ex_wvl = 0.638
+em_lens = {**water_lens, "NA": 0.62}
+em_wvl = 0.721
 
 dxy = voxel_xy
 dz = voxel_z
@@ -87,7 +78,7 @@ z_offset = 0
 
 # The psf model to use
 # can be any of {'vectorial', 'scalar', or 'microscpsf'}
-func = 'vectorial'
+func = "vectorial"
 
 # the main function
 
@@ -148,23 +139,26 @@ Returns
 -------
     3-tuple of np.ndarrays:  ex_psf, em_psf, total_system_psf
 """
-ex_psf, em_psf, psf = psfm.tot_psf(nx=nx, nz=nz, dxy=dxy, dz=dz, pz=700*voxel_z,
-                                       x_offset=x_offset, z_offset=z_offset,
-                                       ex_wvl = ex_wvl, em_wvl = em_wvl,
-                                       ex_params=ex_lens, em_params=em_lens,
-                                       psf_func=func)
-
-fig, ax = plt.subplots(1,2)
-
-ax[0].imshow(
-    psf[psf.shape[0]//2],
-    norm=PowerNorm(0.4)
+ex_psf, em_psf, psf = psfm.tot_psf(
+    nx=nx,
+    nz=nz,
+    dxy=dxy,
+    dz=dz,
+    pz=700 * voxel_z,
+    x_offset=x_offset,
+    z_offset=z_offset,
+    ex_wvl=ex_wvl,
+    em_wvl=em_wvl,
+    ex_params=ex_lens,
+    em_params=em_lens,
+    psf_func=func,
 )
 
-ax[1].imshow(
-    psf[:,psf.shape[1]//2],
-    norm=PowerNorm(0.4)
-)
+fig, ax = plt.subplots(1, 2)
+
+ax[0].imshow(psf[psf.shape[0] // 2], norm=PowerNorm(0.4))
+
+ax[1].imshow(psf[:, psf.shape[1] // 2], norm=PowerNorm(0.4))
 
 plt.show()
 
@@ -172,18 +166,11 @@ psf /= psf.sum()
 print("PSF sum:", psf.sum())
 print("PSF max:", psf.max())
 # 2. Optical blur
-optical = fftconvolve(
-    gt,
-    psf,
-    mode="same"
-)
-#help dont know what the hell
+optical = fftconvolve(gt, psf, mode="same")
+# help dont know what the hell
 
 
-truth_space = ShapeScaleSpace(
-    shape=gt.shape,
-    scale=(voxel_z,voxel_xy,voxel_xy)
-)
+truth_space = ShapeScaleSpace(shape=gt.shape, scale=(voxel_z, voxel_xy, voxel_xy))
 optical = xr.DataArray(
     optical[np.newaxis],
     dims=[Axis.C, Axis.Z, Axis.Y, Axis.X],
@@ -193,27 +180,16 @@ optical = xr.DataArray(
 optical.attrs["space"] = truth_space
 
 # 3. LSFM voxel anisotropy
-space = ShapeScaleSpace(
-    shape=(85,255,255),
-    scale=(voxel_z*3,voxel_xy,voxel_xy)
-)
+space = ShapeScaleSpace(shape=(85, 255, 255), scale=(voxel_z * 3, voxel_xy, voxel_xy))
 
 sampled = space.rescale(optical)
-sampled = sampled / sampled.max() #renormalized 
+sampled = sampled / sampled.max()  # renormalized
 
 # 4. Camera
-camera = ms.CameraCCD(
-    read_noise=1.0,
-    dark_current=0.01
-)
+camera = ms.CameraCCD(read_noise=1.0, dark_current=0.01)
 
-measurement = camera.render(
-    sampled*2000,
-    exposure_ms=100
-)
-degraded = np.asarray(
-    measurement.squeeze()
-)
+measurement = camera.render(sampled * 2000, exposure_ms=100)
+degraded = np.asarray(measurement.squeeze())
 print(
     "degraded:",
     degraded.shape,
@@ -236,16 +212,10 @@ stages = [
     ("Anisotropic Sampling", sampled_stage),
     ("Camera Noise", camera_stage),
 ]
-fig, axes = plt.subplots(2, 4, figsize=(18,8))
+fig, axes = plt.subplots(2, 4, figsize=(18, 8))
 
 for name, vol in stages:
-    print(
-        name,
-        vol.shape,
-        vol.dtype,
-        vol.min(),
-        vol.max()
-    )
+    print(name, vol.shape, vol.dtype, vol.min(), vol.max())
 
 for col, (title, vol) in enumerate(stages):
 
@@ -253,9 +223,9 @@ for col, (title, vol) in enumerate(stages):
     y = vol.shape[1] // 2
 
     axes[0, col].imshow(
-    vol[z],
-    cmap="gray",
-)
+        vol[z],
+        cmap="gray",
+    )
     axes[0, col].set_title(title)
     axes[0, col].axis("off")
 
@@ -266,24 +236,16 @@ for col, (title, vol) in enumerate(stages):
     )
     axes[1, col].axis("off")
 
-axes[0,0].set_ylabel("XY")
-axes[1,0].set_ylabel("XZ")
+axes[0, 0].set_ylabel("XY")
+axes[1, 0].set_ylabel("XZ")
 
 plt.tight_layout()
 plt.show()
 viewer = napari.Viewer()
 
-viewer.add_image(
-    gt,
-    name="Normalized GT",
-    colormap="gray"
-)
+viewer.add_image(gt, name="Normalized GT", colormap="gray")
 
 
-viewer.add_image(
-    degraded,
-    name="Microsim degradation",
-    colormap="gray"
-)
+viewer.add_image(degraded, name="Microsim degradation", colormap="gray")
 
 napari.run()

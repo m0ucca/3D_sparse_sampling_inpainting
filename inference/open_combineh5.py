@@ -5,12 +5,15 @@ print("Lade GT + Inference aus zwei H5-Dateien...")
 
 viewer = napari.Viewer(ndisplay=3)
 
+
 def add_layers_from_file(path, model_name, load_gt=True):
     with h5py.File(path, "r") as f:
         for key in f.keys():
 
             is_gt = "GT" in key
-            is_interp = "interp" in key.lower() # Prüfen, ob es der Interpolation-Channel ist
+            is_interp = (
+                "interp" in key.lower()
+            )  # Prüfen, ob es der Interpolation-Channel ist
 
             if is_gt and not load_gt:
                 continue
@@ -20,7 +23,7 @@ def add_layers_from_file(path, model_name, load_gt=True):
             # --- Namensgenerierung ---
             if is_gt:
                 # GT bleibt unverändert
-                layer_name = key 
+                layer_name = key
             elif is_interp:
                 # Interp bleibt ebenfalls unverändert (z.B. "Interp H")
                 layer_name = key
@@ -41,14 +44,19 @@ def add_layers_from_file(path, model_name, load_gt=True):
                 rendering="iso",
                 colormap=colormap,
                 opacity=0.6,
-                iso_threshold=0.2
+                iso_threshold=0.2,
             )
 
+
 # File 1: GT + RepaintNet
-add_layers_from_file("inference_repaint_patch_400.h5", model_name="RepaintNet", load_gt=True)
+add_layers_from_file(
+    "inference_repaint_patch_400.h5", model_name="RepaintNet", load_gt=True
+)
 
 # File 2: DenseNet only inference
-add_layers_from_file("inference_densenet_patch_400.h5", model_name="DenseNet", load_gt=False)
+add_layers_from_file(
+    "inference_densenet_patch_400.h5", model_name="DenseNet", load_gt=False
+)
 
 print("Napari erfolgreich gestartet!")
 napari.run()

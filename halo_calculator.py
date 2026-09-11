@@ -1,5 +1,6 @@
-import numpy as np
 import json
+
+import numpy as np
 
 PSF_FILE = "depth_dependent_psfs.npy"
 FRACTION = 0.999
@@ -52,5 +53,4 @@ print(f"halo_z = {halos[:, 0].max()}")
 print(f"halo_y = {halos[:, 1].max()}")
 print(f"halo_x = {halos[:, 2].max()}")
 
-print("\nMaximum halo tuple (Z,Y,X):",
-      tuple(halos.max(axis=0)))
+print("\nMaximum halo tuple (Z,Y,X):", tuple(halos.max(axis=0)))

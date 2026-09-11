@@ -1,23 +1,24 @@
-import torch
-import numpy as np
 import argparse
-import h5py
 import json
-from pathlib import Path
+import os
 import re
 import sys
-import os
+from pathlib import Path
+
+import h5py
+import numpy as np
+import torch
 
 sys.path.append(os.path.abspath(".."))
-from src.model_densenet import DenseNet
-from tqdm import tqdm
-import pandas as pd
-from skimage.metrics import structural_similarity as ssim
-from scipy.ndimage import gaussian_laplace
-from concurrent.futures import ProcessPoolExecutor
 import multiprocessing
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 
+import pandas as pd
+from scipy.ndimage import gaussian_laplace
+from skimage.metrics import structural_similarity as ssim
+from tqdm import tqdm
+
+from src.model_densenet import DenseNet
 
 # =========================================================
 # CONFIG
@@ -27,8 +28,8 @@ model_config = {
     "num_dense_blocks": 5,
     "num_layers_per_block": 5,
     "number_of_channels": 10,
-    "channels": "HE",   # supports H, E, HE
-    "n_heads": 4
+    "channels": "HE",  # supports H, E, HE
+    "n_heads": 4,
 }
 
 
@@ -52,16 +53,15 @@ def gaussian_3d(dz, dy, dx):
     gy = gaussian_1d(dy)
     gx = gaussian_1d(dx)
 
-    return (
-        gz[:, None, None] *
-        gy[None, :, None] *
-        gx[None, None, :]
-    ).astype(np.float32)
+    return (gz[:, None, None] * gy[None, :, None] * gx[None, None, :]).astype(
+        np.float32
+    )
+
 
 # =========================================================
 # MODEL INFERENCE
 # =========================================================
-def run_model(model, patch,device):
+def run_model(model, patch, device):
     """
     Runs inference for a single patch.
     """
@@ -82,7 +82,7 @@ def psnr(gt, pred, max_val=None):
     mse = np.mean((gt - pred) ** 2)
     if max_val is None:
         max_val = gt.max()
-    return 10 * np.log10((max_val ** 2) / (mse + 1e-8))
+    return 10 * np.log10((max_val**2) / (mse + 1e-8))
 
 
 def ssim_3d(gt, pred):
@@ -93,9 +93,7 @@ def ssim_3d(gt, pred):
         gt_z = gt[z]
         pr_z = pred[z]
 
-        scores.append(
-            ssim(gt_z, pr_z, data_range=1)
-        )
+        scores.append(ssim(gt_z, pr_z, data_range=1))
 
     return float(np.mean(scores))
 
@@ -107,10 +105,11 @@ def hfen_3d(gt, pred, sigma=1.5):
 
     return np.linalg.norm(gt_log - pr_log) / (np.linalg.norm(gt_log) + 1e-8)
 
+
 # =====================================================
 # PROCCESING FOR EACH VOLUME
 # =====================================================
-def process_volume(volume_path, model_local, args,meta,device):
+def process_volume(volume_path, model_local, args, meta, device):
 
     # =====================================================
     # IDENTIFY VOLUME ID
@@ -148,8 +147,9 @@ def process_volume(volume_path, model_local, args,meta,device):
         elif model_config["channels"] == "E":
             interp = f_interp["E"][:].astype(np.float32)
         elif model_config["channels"] == "HE":
-            interp = np.stack([f_interp["H"][:], f_interp["E"][:]], axis=0).astype(np.float32)
-
+            interp = np.stack([f_interp["H"][:], f_interp["E"][:]], axis=0).astype(
+                np.float32
+            )
 
     # =====================================================
     # LOAD PATCH METADATA
@@ -160,7 +160,6 @@ def process_volume(volume_path, model_local, args,meta,device):
     if len(volume_meta) == 0:
         raise ValueError("No patches found for this volume")
 
-
     # =====================================================
     # VOLUME SIZE
     # =====================================================
@@ -170,13 +169,11 @@ def process_volume(volume_path, model_local, args,meta,device):
 
     out_ch = 2 if model_config["channels"] == "HE" else 1
 
-
     # =====================================================
     # ALLOCATE OUTPUT
     # =====================================================
     recon_local = np.zeros((out_ch, max_z, max_y, max_x), dtype=np.float32)
     weight_local = np.zeros((1, max_z, max_y, max_x), dtype=np.float32)
-
 
     # =====================================================
     # GAUSSIAN WINDOW
@@ -189,41 +186,45 @@ def process_volume(volume_path, model_local, args,meta,device):
     else:
         w_exp = w[None, ...]
 
-
     # =====================================================
     # RECONSTRUCTION LOOP
     # =====================================================
     tqdm.write("Running patch inference...")
-    for item in tqdm(volume_meta,total=len(volume_meta), desc="Reconstructing volume", unit="patch",leave=False):
+    for item in tqdm(
+        volume_meta,
+        total=len(volume_meta),
+        desc="Reconstructing volume",
+        unit="patch",
+        leave=False,
+    ):
 
         z, y, x = item["start_coord"]
         dz, dy, dx = item["patch_size"]
 
-        patch = interp[:, z:z+dz, y:y+dy, x:x+dx]
-        pred_local = run_model(model_local, patch,device)
-        recon_local[:, z:z+dz, y:y+dy, x:x+dx] += pred_local * w_exp
-    
-        weight_local[:, z:z+dz, y:y+dy, x:x+dx] += w
+        patch = interp[:, z : z + dz, y : y + dy, x : x + dx]
+        pred_local = run_model(model_local, patch, device)
+        recon_local[:, z : z + dz, y : y + dy, x : x + dx] += pred_local * w_exp
 
+        weight_local[:, z : z + dz, y : y + dy, x : x + dx] += w
 
     # =====================================================
     # NORMALIZATION
     # =====================================================
     recon_local = recon_local / (weight_local + 1e-8)
 
-
     # =====================================================
     # METRICS COMPARISON
     # =====================================================
     tqdm.write(f"calculate metrics for {volume_id}")
+
     def eval(pred):
         with ThreadPoolExecutor(max_workers=6) as executor:
             f_psnr_h = executor.submit(psnr, gt[0], pred[0])
-            f_ssim_h = executor.submit(ssim_3d, gt[0], pred[0]) 
+            f_ssim_h = executor.submit(ssim_3d, gt[0], pred[0])
             f_hfen_h = executor.submit(hfen_3d, gt[0], pred[0])
 
             f_psnr_e = executor.submit(psnr, gt[1], pred[1])
-            f_ssim_e = executor.submit(ssim_3d, gt[1], pred[1]) 
+            f_ssim_e = executor.submit(ssim_3d, gt[1], pred[1])
             f_hfen_e = executor.submit(hfen_3d, gt[1], pred[1])
 
             psnr_h = f_psnr_h.result()
@@ -237,47 +238,51 @@ def process_volume(volume_path, model_local, args,meta,device):
         psnr_mean = (psnr_h + psnr_e) / 2
         ssim_mean = (ssim_h + ssim_e) / 2
         hfen_mean = (hfen_h + hfen_e) / 2
-        
-        return psnr_h, ssim_h, hfen_h, psnr_e, ssim_e, hfen_e, psnr_mean, ssim_mean, hfen_mean
 
+        return (
+            psnr_h,
+            ssim_h,
+            hfen_h,
+            psnr_e,
+            ssim_e,
+            hfen_e,
+            psnr_mean,
+            ssim_mean,
+            hfen_mean,
+        )
 
-    psnr_h,ssim_h,hfen_h,psnr_e,ssim_e,hfen_e,psnr_mean,ssim_mean,hfen_mean=eval(recon_local)
-    
+    psnr_h, ssim_h, hfen_h, psnr_e, ssim_e, hfen_e, psnr_mean, ssim_mean, hfen_mean = (
+        eval(recon_local)
+    )
 
     return {
         "volume_id": volume_id,
-
         "model_local_psnr_h": psnr_h,
         "model_local_ssim_h": ssim_h,
         "model_local_hfen_h": hfen_h,
-
         "model_local_psnr_e": psnr_e,
         "model_local_ssim_e": ssim_e,
         "model_local_hfen_e": hfen_e,
-
         "model_local_psnr_mean": psnr_mean,
         "model_local_ssim_mean": ssim_mean,
         "model_local_hfen_mean": hfen_mean,
     }
+
+
 # =========================================================
 # WORKERS
 # =========================================================
-def worker(gpu_id,
-           volume_list,
-           args,
-           meta):
+def worker(gpu_id, volume_list, args, meta):
     device = torch.device(f"cuda:{gpu_id}")
     print(f"GPU {gpu_id}: processing {len(volume_list)} volumes")
-
 
     model_local = DenseNet(
         num_dense_blocks=model_config["num_dense_blocks"],
         num_layers_per_block=model_config["num_layers_per_block"],
         channels=model_config["channels"],
         number_of_channels=model_config["number_of_channels"],
-        n_heads=model_config["n_heads"]
-        ).to(device)    
-
+        n_heads=model_config["n_heads"],
+    ).to(device)
 
     ckpt_local = torch.load(args.model_path_local, map_location=device)
     model_local.load_state_dict(ckpt_local["ema_model"])
@@ -285,23 +290,19 @@ def worker(gpu_id,
 
     results = []
     for volume_path in tqdm(
-            volume_list,
-            total=len(volume_list),
-            desc=f"GPU {gpu_id}",
-            position=gpu_id,
-            leave=True):
-        
-        result = process_volume(
-            volume_path,
-            model_local,
-            args,
-            meta,
-            device
-        )
+        volume_list,
+        total=len(volume_list),
+        desc=f"GPU {gpu_id}",
+        position=gpu_id,
+        leave=True,
+    ):
+
+        result = process_volume(volume_path, model_local, args, meta, device)
 
         results.append(result)
 
     return results
+
 
 # =========================================================
 # MAIN PIPELINE
@@ -310,34 +311,37 @@ def main():
 
     parser = argparse.ArgumentParser()
 
-    parser.add_argument("--model_path_local",
-                        default="/home/rishabh/Desktop/3D_sparse_sampling_inpainting/densenet_exps_new_val_500/best_model.pth")
-    parser.add_argument("--volume_dir",
-                        default="/media/rishabh/SSD_1/Data_Pathology_3D/subvolumes/test/interpolated")
-    parser.add_argument("--volume_dir_out",
-                        default="/home/rishabh/Desktop/3D_sparse_sampling_inpainting/results")
-    parser.add_argument("--coords_path",
-                        default="/media/rishabh/SSD_1/Data_Pathology_3D/subvolumes/test/patch_coordinates_test_128_overlap_10.json")
-
-   
+    parser.add_argument(
+        "--model_path_local",
+        default="/home/rishabh/Desktop/3D_sparse_sampling_inpainting/densenet_exps_new_val_500/best_model.pth",
+    )
+    parser.add_argument(
+        "--volume_dir",
+        default="/media/rishabh/SSD_1/Data_Pathology_3D/subvolumes/test/interpolated",
+    )
+    parser.add_argument(
+        "--volume_dir_out",
+        default="/home/rishabh/Desktop/3D_sparse_sampling_inpainting/results",
+    )
+    parser.add_argument(
+        "--coords_path",
+        default="/media/rishabh/SSD_1/Data_Pathology_3D/subvolumes/test/patch_coordinates_test_128_overlap_10.json",
+    )
 
     args = parser.parse_args()
 
-    volume_paths = sorted(
-    Path(args.volume_dir).glob("*.h5"))
-    #volume_paths = volume_paths[:4]
+    volume_paths = sorted(Path(args.volume_dir).glob("*.h5"))
+    # volume_paths = volume_paths[:4]
 
     print(f"Found {len(volume_paths)} volumes")
-    #split task on 2 gpus 
+    # split task on 2 gpus
     if torch.cuda.device_count() == 0:
         raise RuntimeError("No CUDA GPUs found")
 
     n_gpus = torch.cuda.device_count()
 
     print(f"Found {n_gpus} GPUs")
-    volume_splits = [
-    volume_paths[i::n_gpus]
-    for i in range(n_gpus)]
+    volume_splits = [volume_paths[i::n_gpus] for i in range(n_gpus)]
 
     # =====================================================
     # LOAD COORDINATES
@@ -356,13 +360,7 @@ def main():
         for gpu_id in range(n_gpus):
 
             futures.append(
-                executor.submit(
-                    worker,
-                    gpu_id,
-                    volume_splits[gpu_id],
-                    args,
-                    meta
-                )
+                executor.submit(worker, gpu_id, volume_splits[gpu_id], args, meta)
             )
 
         for future in futures:
@@ -374,13 +372,12 @@ def main():
     output_dir = Path(args.volume_dir_out)
     output_dir.mkdir(parents=True, exist_ok=True)
     df = pd.DataFrame(all_results)
-    #get overlap_percentage
+    # get overlap_percentage
     coord_name = Path(args.coords_path).stem
     suffix = coord_name.split("_")[-2] + "_" + coord_name.split("_")[-1]
 
     df_model_local = df[
-        ["volume_id"] +
-        [c for c in df.columns if c.startswith("model_local")]
+        ["volume_id"] + [c for c in df.columns if c.startswith("model_local")]
     ].copy()
 
     df_model_local.rename(
@@ -389,57 +386,80 @@ def main():
             for c in df_model_local.columns
             if c.startswith("model_local")
         },
-        inplace=True
+        inplace=True,
     )
 
-
     df_model_local.to_parquet(
-        output_dir / f"results_model_local_val_500_{suffix}.parquet",
-        index=False
+        output_dir / f"results_model_local_val_500_{suffix}.parquet", index=False
     )
 
     df_model_local.to_csv(
-        output_dir / f"results_model_local_val_500_{suffix}.csv",
-        index=False
+        output_dir / f"results_model_local_val_500_{suffix}.csv", index=False
     )
 
     summary = {}
 
-    for prefix, d in [
-            ("model_local", df_model_local)]:
+    for prefix, d in [("model_local", df_model_local)]:
 
         for metric in [
-                "psnr_h", "psnr_e", "psnr_mean",
-                "ssim_h", "ssim_e", "ssim_mean",
-                "hfen_h", "hfen_e", "hfen_mean"]:
+            "psnr_h",
+            "psnr_e",
+            "psnr_mean",
+            "ssim_h",
+            "ssim_e",
+            "ssim_mean",
+            "hfen_h",
+            "hfen_e",
+            "hfen_mean",
+        ]:
 
             summary[f"{prefix}_{metric}_mean"] = float(d[metric].mean())
             summary[f"{prefix}_{metric}_std"] = float(d[metric].std())
+
     def print_summary(name, prefix):
 
         print(f"\n=== {name} ===")
 
         print("\nH Channel")
-        print(f"PSNR : {summary[f'{prefix}_psnr_h_mean']:.2f} ± {summary[f'{prefix}_psnr_h_std']:.2f}")
-        print(f"SSIM : {summary[f'{prefix}_ssim_h_mean']:.4f} ± {summary[f'{prefix}_ssim_h_std']:.4f}")
-        print(f"HFEN : {summary[f'{prefix}_hfen_h_mean']:.4f} ± {summary[f'{prefix}_hfen_h_std']:.4f}")
+        print(
+            f"PSNR : {summary[f'{prefix}_psnr_h_mean']:.2f} ± {summary[f'{prefix}_psnr_h_std']:.2f}"
+        )
+        print(
+            f"SSIM : {summary[f'{prefix}_ssim_h_mean']:.4f} ± {summary[f'{prefix}_ssim_h_std']:.4f}"
+        )
+        print(
+            f"HFEN : {summary[f'{prefix}_hfen_h_mean']:.4f} ± {summary[f'{prefix}_hfen_h_std']:.4f}"
+        )
 
         print("\nE Channel")
-        print(f"PSNR : {summary[f'{prefix}_psnr_e_mean']:.2f} ± {summary[f'{prefix}_psnr_e_std']:.2f}")
-        print(f"SSIM : {summary[f'{prefix}_ssim_e_mean']:.4f} ± {summary[f'{prefix}_ssim_e_std']:.4f}")
-        print(f"HFEN : {summary[f'{prefix}_hfen_e_mean']:.4f} ± {summary[f'{prefix}_hfen_e_std']:.4f}")
+        print(
+            f"PSNR : {summary[f'{prefix}_psnr_e_mean']:.2f} ± {summary[f'{prefix}_psnr_e_std']:.2f}"
+        )
+        print(
+            f"SSIM : {summary[f'{prefix}_ssim_e_mean']:.4f} ± {summary[f'{prefix}_ssim_e_std']:.4f}"
+        )
+        print(
+            f"HFEN : {summary[f'{prefix}_hfen_e_mean']:.4f} ± {summary[f'{prefix}_hfen_e_std']:.4f}"
+        )
 
         print("\nMean (H+E)")
-        print(f"PSNR : {summary[f'{prefix}_psnr_mean_mean']:.2f} ± {summary[f'{prefix}_psnr_mean_std']:.2f}")
-        print(f"SSIM : {summary[f'{prefix}_ssim_mean_mean']:.4f} ± {summary[f'{prefix}_ssim_mean_std']:.4f}")
-        print(f"HFEN : {summary[f'{prefix}_hfen_mean_mean']:.4f} ± {summary[f'{prefix}_hfen_mean_std']:.4f}")
+        print(
+            f"PSNR : {summary[f'{prefix}_psnr_mean_mean']:.2f} ± {summary[f'{prefix}_psnr_mean_std']:.2f}"
+        )
+        print(
+            f"SSIM : {summary[f'{prefix}_ssim_mean_mean']:.4f} ± {summary[f'{prefix}_ssim_mean_std']:.4f}"
+        )
+        print(
+            f"HFEN : {summary[f'{prefix}_hfen_mean_mean']:.4f} ± {summary[f'{prefix}_hfen_mean_std']:.4f}"
+        )
+
     print_summary("LOCAL MODEL", "model_local")
     with open(output_dir / f"summary_{suffix}.json", "w") as f:
         json.dump(summary, f, indent=4)
- 
+
 
 if __name__ == "__main__":
     multiprocessing.set_start_method("spawn", force=True)
     main()
 
-#python inference_densenet_calculate_all_volumes.py 
+# python inference_densenet_calculate_all_volumes.py

@@ -1,4 +1,5 @@
 import argparse
+
 import h5py
 import numpy as np
 import SimpleITK as sitk
@@ -10,7 +11,7 @@ import SimpleITK as sitk
 def load_roi(path, y0, x0, size):
 
     with h5py.File(path, "r") as f:
-        vol = f["image"][:, y0:y0+size, x0:x0+size]
+        vol = f["image"][:, y0 : y0 + size, x0 : x0 + size]
 
         return vol.astype(np.float32)
 
@@ -67,20 +68,12 @@ def main():
 
     print("Loading outer block...")
 
-    outer = load_roi(
-        args.volume,
-        args.y,
-        args.x,
-        args.outer_size
-    )
+    outer = load_roi(args.volume, args.y, args.x, args.outer_size)
 
     print("Outer shape:", outer.shape)
 
     print("Reconstructing outer block...")
-    rec_outer = bspline_reconstruct(
-        outer,
-        args.step
-    )
+    rec_outer = bspline_reconstruct(outer, args.step)
 
     margin = (args.outer_size - args.inner_size) // 2
 
@@ -118,10 +111,7 @@ def main():
 
         inner = outer[:, ys, xs]
 
-        rec_inner = bspline_reconstruct(
-            inner,
-            args.step
-        )
+        rec_inner = bspline_reconstruct(inner, args.step)
 
         crop_outer = rec_outer[:, ys, xs]
 

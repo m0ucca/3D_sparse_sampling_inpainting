@@ -27,14 +27,17 @@ Author:
 Usage:
     python subvolume_creation.py --data_folder <PATH_TO_DATA>
 """
+
+import argparse
+import multiprocessing
+import os
+import random
+from functools import partial
+
 import h5py
 import numpy as np
-import os
-import argparse
-from functools import partial
-import multiprocessing
 from tqdm import tqdm
-import random
+
 
 # ====================
 # Helper functions
@@ -46,12 +49,14 @@ def run_split(files, split_name):
         base_out=args.out,
         zsize=args.zsize,
         overlap=args.overlap,
-        step=args.step
+        step=args.step,
     )
 
     with multiprocessing.Pool(args.nproc) as pool:
-        results=list(tqdm(pool.imap_unordered(process_func, files), total=len(files)))
+        results = list(tqdm(pool.imap_unordered(process_func, files), total=len(files)))
     return results
+
+
 def estimate_percentiles_both(
     dataset_h,
     dataset_e,
@@ -111,20 +116,23 @@ def estimate_percentiles_both(
 
     return p_low_h, p_high_h, p_low_e, p_high_e
 
+
 def sparse_slices(volume, step=5):
     mask = np.ones(volume.shape[0], dtype=bool)
     mask[::step] = False
     volume[mask] = 0
     return volume
+
+
 def normalize_inplace(vol, min_val, max_val):
     """
     Normalize a 3D volume to [0,1] using percentile clipping to avoid outlier effects.
-    
+
     Parameters:
         vol: 3D numpy array
         lower_pct: lower percentile (e.g., 0.5)
         upper_pct: upper percentile (e.g., 99.5)
-    
+
     Returns:
         normalized volume, clipped min, clipped max
     """
@@ -132,7 +140,8 @@ def normalize_inplace(vol, min_val, max_val):
 
     vol -= min_val
 
-    vol /= (max_val - min_val + 1e-8)
+    vol /= max_val - min_val + 1e-8
+
 
 def extract_subvolumes(
     dataset_h,
@@ -161,7 +170,7 @@ def extract_subvolumes(
         z_end = z_start + z_size
         if z_end > z_max:
             z_end = z_max
-            z_start = max(0, z_max - z_size) 
+            z_start = max(0, z_max - z_size)
 
         print(f"{patient_name}: {z_start} -> {z_end}")
 
@@ -174,10 +183,7 @@ def extract_subvolumes(
         normalize_inplace(sub_e, min_e, max_e)
         sub_e = sub_e.astype(np.float16, copy=False)
 
-        full_path = os.path.join(
-            out_dir_full,
-            f"{patient_name}_subvol_{count:03d}.h5"
-        )
+        full_path = os.path.join(out_dir_full, f"{patient_name}_subvol_{count:03d}.h5")
 
         with h5py.File(full_path, "w") as f:
 
@@ -186,7 +192,7 @@ def extract_subvolumes(
                 data=sub_h,
                 compression="gzip",
                 compression_opts=4,
-                chunks = (128, 128, 128)
+                chunks=(128, 128, 128),
             )
 
             f.create_dataset(
@@ -194,7 +200,7 @@ def extract_subvolumes(
                 data=sub_e,
                 compression="gzip",
                 compression_opts=4,
-                chunks = (128, 128, 128)
+                chunks=(128, 128, 128),
             )
 
             f.attrs["z_start"] = z_start
@@ -210,8 +216,7 @@ def extract_subvolumes(
         del sub_e
 
         sparse_path = os.path.join(
-            out_dir_sparse,
-            f"{patient_name}_subvol_{count:03d}_sparse{step}.h5"
+            out_dir_sparse, f"{patient_name}_subvol_{count:03d}_sparse{step}.h5"
         )
         with h5py.File(sparse_path, "w") as f:
 
@@ -220,7 +225,7 @@ def extract_subvolumes(
                 data=sparse_h,
                 compression="gzip",
                 compression_opts=3,
-                chunks = (128, 128, 128)
+                chunks=(128, 128, 128),
             )
 
             f.create_dataset(
@@ -228,7 +233,7 @@ def extract_subvolumes(
                 data=sparse_e,
                 compression="gzip",
                 compression_opts=3,
-                chunks = (128, 128, 128)
+                chunks=(128, 128, 128),
             )
 
             f.attrs["z_start"] = z_start
@@ -238,13 +243,13 @@ def extract_subvolumes(
             f.attrs["min_e"] = min_e
             f.attrs["max_e"] = max_e
 
-
         del sparse_h
         del sparse_e
 
         count += 1
 
     return count - 1
+
 
 # ====================
 # Function for multiprocessing
@@ -256,45 +261,59 @@ def process_patient(h5_file, split, base_out, zsize, overlap, step):
     patient_name = os.path.basename(os.path.dirname(h5_file))
     out_dir_full = os.path.join(base_out, split, "full")
     out_dir_sparse = os.path.join(base_out, split, "sparse")
-    first_subvol = os.path.join(
-        out_dir_full,
-        f"{patient_name}_subvol_001.h5"
-    )
-    #skip already processed patients in case of restart
+    first_subvol = os.path.join(out_dir_full, f"{patient_name}_subvol_001.h5")
+    # skip already processed patients in case of restart
     if os.path.exists(first_subvol):
         print(f"[SKIP] {patient_name} already processed.")
         return patient_name, True, 0
     try:
         with h5py.File(h5_file, "r") as f:
             vol_h = f["/t00000/s00/0/cells"]
-            vol_e= f["/t00000/s01/0/cells"]
+            vol_e = f["/t00000/s01/0/cells"]
             n_subvolumes = extract_subvolumes(
-                vol_h, vol_e,
+                vol_h,
+                vol_e,
                 z_size=zsize,
                 overlap=overlap,
                 step=step,
                 out_dir_full=out_dir_full,
                 out_dir_sparse=out_dir_sparse,
-                patient_name=patient_name
+                patient_name=patient_name,
             )
         return patient_name, True, n_subvolumes
     except Exception as e:
         print(f"[ERROR] {patient_name}: {e}")
-        return patient_name, False, 0 
+        return patient_name, False, 0
+
 
 # ====================
 # Terminal interface
 # ====================
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Subvolume Extractor for H&E LSFM Files")
-    parser.add_argument("--data_folder", type=str, required=True, help="Path to main folder with cXXX subfolders")
+    parser = argparse.ArgumentParser(
+        description="Subvolume Extractor for H&E LSFM Files"
+    )
+    parser.add_argument(
+        "--data_folder",
+        type=str,
+        required=True,
+        help="Path to main folder with cXXX subfolders",
+    )
     parser.add_argument("--zsize", type=int, default=1000, help="Z-size of subvolume")
-    parser.add_argument("--overlap", type=int, default=200, help="Overlap between subvolumes")
-    parser.add_argument("--out", type=str, default="/media/rishabh/8750e5f0-bb20-4166-a89f-b35438027078/Data_Pathology_3D/subvolumes", help="Saving folder")
+    parser.add_argument(
+        "--overlap", type=int, default=200, help="Overlap between subvolumes"
+    )
+    parser.add_argument(
+        "--out",
+        type=str,
+        default="/media/rishabh/8750e5f0-bb20-4166-a89f-b35438027078/Data_Pathology_3D/subvolumes",
+        help="Saving folder",
+    )
     parser.add_argument("--step", type=int, default=5, help="Step for sparse slices")
-    parser.add_argument("--nproc", type=int, default=2, help="Number of parallel processes")
+    parser.add_argument(
+        "--nproc", type=int, default=2, help="Number of parallel processes"
+    )
     args = parser.parse_args()
-
 
     # Collect all HDF5 files
     h5_files = []
@@ -323,17 +342,13 @@ if __name__ == "__main__":
 
     # Split
     train_files = h5_files[:train_n]
-    val_files = h5_files[train_n:train_n + val_n]
-    test_files = h5_files[train_n + val_n:]
+    val_files = h5_files[train_n : train_n + val_n]
+    test_files = h5_files[train_n + val_n :]
 
     print(f"Train: {len(train_files)}, Val: {len(val_files)}, Test: {len(test_files)}")
     base_out = args.out
 
-    splits = {
-        "train": train_files,
-        "val": val_files,
-        "test": test_files
-    }
+    splits = {"train": train_files, "val": val_files, "test": test_files}
 
     for split in splits:
         os.makedirs(os.path.join(base_out, split, "full"), exist_ok=True)
@@ -343,7 +358,7 @@ if __name__ == "__main__":
     results = []
     for split_name, files in splits.items():
         print(f"\nProcessing {split_name} ({len(files)} files)")
-        split_results = run_split(files, split_name)  
+        split_results = run_split(files, split_name)
         results.extend(split_results)
 
     # ====================
@@ -359,4 +374,4 @@ if __name__ == "__main__":
     print(f"Total subvolumes created: {total_subvolumes}")
 
 
-#python subvolume_creation.py --data_folder "/media/rishabh/SSD_1/Data_Pathology_3D/PKG - PCa_Bx_3Dpathology"
+# python subvolume_creation.py --data_folder "/media/rishabh/SSD_1/Data_Pathology_3D/PKG - PCa_Bx_3Dpathology"

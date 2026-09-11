@@ -1,17 +1,15 @@
-import h5py
-import napari
 import argparse
 import os
+
+import h5py
+import napari
 
 # ====================
 # Terminal interface
 # ====================
 parser = argparse.ArgumentParser(description="View a 3D H&E subvolume (.h5) in Napari")
 parser.add_argument(
-    "--subvolume",
-    type=str,
-    required=True,
-    help="Path to the .h5 subvolume file"
+    "--subvolume", type=str, required=True, help="Path to the .h5 subvolume file"
 )
 args = parser.parse_args()
 
@@ -26,7 +24,7 @@ z_start = 0
 z_end = 1000
 with h5py.File(args.subvolume, "r") as f:
     H = f["H"][z_start:z_end]
-    E = f["E"][z_start:z_end]   # load full channel
+    E = f["E"][z_start:z_end]  # load full channel
 
     print("Loaded:", args.subvolume)
     print("Shape H:", H.shape)
@@ -61,7 +59,7 @@ viewer.add_image(
     colormap="blue",
     opacity=1,
     iso_threshold=0.2,
-    scale=voxel_size
+    scale=voxel_size,
 )
 
 viewer.add_image(
@@ -71,16 +69,16 @@ viewer.add_image(
     colormap="pink",
     opacity=1,
     iso_threshold=0.2,
-    scale=voxel_size
+    scale=voxel_size,
 )
 
 napari.run()
 
 
-#python view_subvolume.py --subvolume "/media/rishabh/8750e5f0-bb20-4166-a89f-b35438027078/Data_Pathology_3D/subvolumes/train/full/c048_A_subvol_003.h5"
-#python view_subvolume.py --subvolume "/media/rishabh/8750e5f0-bb20-4166-a89f-b35438027078/Data_Pathology_3D/subvolumes/train/sparse/c048_A_subvol_003_sparse5.h5"
-#python view_subvolume.py --subvolume "/media/rishabh/8750e5f0-bb20-4166-a89f-b35438027078/Data_Pathology_3D/subvolumes/train/interpolated/c048_A_subvol_003_sparse5_interpolated.h5"
-#python view_subvolume.py --subvolume "/media/rishabh/SSD_1/Data_Pathology_3D/subvolumes/test/interpolated/c002_B_subvol_006_sparse5_interpolated.h5"
-#python view_subvolume.py --subvolume "/home/rishabh/Desktop/future_work_data/only_downsampled_z/c002_B_subvol_006_simulation_results_downsampled_z.h5"
-#python view_subvolume.py --subvolume "/home/rishabh/Desktop/future_work_data/only_degradation/c002_B_subvol_006_simulation_results_no_sparse.h5"
-#python view_subvolume.py --subvolume "/home/rishabh/Desktop/future_work_data/c002_B_subvol_006_simulation_results_sparse.h5"
+# python view_subvolume.py --subvolume "/media/rishabh/8750e5f0-bb20-4166-a89f-b35438027078/Data_Pathology_3D/subvolumes/train/full/c048_A_subvol_003.h5"
+# python view_subvolume.py --subvolume "/media/rishabh/8750e5f0-bb20-4166-a89f-b35438027078/Data_Pathology_3D/subvolumes/train/sparse/c048_A_subvol_003_sparse5.h5"
+# python view_subvolume.py --subvolume "/media/rishabh/8750e5f0-bb20-4166-a89f-b35438027078/Data_Pathology_3D/subvolumes/train/interpolated/c048_A_subvol_003_sparse5_interpolated.h5"
+# python view_subvolume.py --subvolume "/media/rishabh/SSD_1/Data_Pathology_3D/subvolumes/test/interpolated/c002_B_subvol_006_sparse5_interpolated.h5"
+# python view_subvolume.py --subvolume "/home/rishabh/Desktop/future_work_data/only_downsampled_z/c002_B_subvol_006_simulation_results_downsampled_z.h5"
+# python view_subvolume.py --subvolume "/home/rishabh/Desktop/future_work_data/only_degradation/c002_B_subvol_006_simulation_results_no_sparse.h5"
+# python view_subvolume.py --subvolume "/home/rishabh/Desktop/future_work_data/c002_B_subvol_006_simulation_results_sparse.h5"

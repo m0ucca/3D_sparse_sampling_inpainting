@@ -1,22 +1,20 @@
-
-
-
-import microsim.schema as ms
-from microsim.schema.space import ShapeScaleSpace
-from scipy.signal import fftconvolve
-import psfmodels as psfm
-import matplotlib.pyplot as plt
-from matplotlib.colors import PowerNorm
-import numpy as np
-import h5py
-import xarray as xr
-from microsim.schema.dimensions import Axis
-import napari
-import json
-from microsim.schema.space import ShapeScaleSpace, DownscaledSpace
 import argparse
+import json
 import os
+
+import h5py
+import matplotlib.pyplot as plt
+import microsim.schema as ms
+import napari
+import numpy as np
+import psfmodels as psfm
+import xarray as xr
+from matplotlib.colors import PowerNorm
+from microsim.schema.dimensions import Axis
+from microsim.schema.space import DownscaledSpace, ShapeScaleSpace
+from scipy.signal import fftconvolve
 from skimage.measure import block_reduce
+
 # ==========================================================
 # COMMAND LINE ARGUMENT
 # ==========================================================
@@ -30,7 +28,7 @@ parser.add_argument(
     type=str,
     choices=["sparse", "none"],
     default="sparse",
-    help="Sampling mode: 'sparse' = 4x Z downsampling, 'none' = no sampling"
+    help="Sampling mode: 'sparse' = 4x Z downsampling, 'none' = no sampling",
 )
 
 args = parser.parse_args()
@@ -54,17 +52,9 @@ y_size = 733
 x_size = 1046
 with h5py.File(path, "r") as f:
 
-    H = f["H"][
-        0:0+z_size,
-        0:0+y_size,
-        0:0+x_size
-    ].astype(np.float32)
+    H = f["H"][0 : 0 + z_size, 0 : 0 + y_size, 0 : 0 + x_size].astype(np.float32)
 
-    E = f["E"][
-        0:0+z_size,
-        0:0+y_size,
-        0:0+x_size
-    ].astype(np.float32)
+    E = f["E"][0 : 0 + z_size, 0 : 0 + y_size, 0 : 0 + x_size].astype(np.float32)
 
 
 print("H shape:", H.shape)
@@ -73,8 +63,8 @@ print("H range:", H.min(), H.max())
 print("E shape:", E.shape)
 print("E range:", E.min(), E.max())
 
-voxel_xy = 0.896 # µm
-voxel_z  = 0.896     # µm
+voxel_xy = 0.896  # µm
+voxel_z = 0.896  # µm
 
 # 1. PSF von PSFmodels
 import os
@@ -89,7 +79,7 @@ nz = 80
 if os.path.exists(psf_file) and os.path.exists(param_file):
 
     print("Loading existing PSFs...")
-    
+
     psfs = np.load(psf_file, allow_pickle=True)
 
     with open(param_file, "r") as f:
@@ -174,16 +164,16 @@ else:
         3-tuple of np.ndarrays:  ex_psf, em_psf, total_system_psf
     """
     water_lens = {
-        'ni0': 1.56, # immersion medium RI design value
-        'ni': 1.56,  # immersion medium RI experimental value
-        'ns': 1.35,  # specimen refractive index
-        'tg': 0, # microns, coverslip thickness
-        'tg0': 0 # microns, coverslip thickness design value
+        "ni0": 1.56,  # immersion medium RI design value
+        "ni": 1.56,  # immersion medium RI experimental value
+        "ns": 1.35,  # specimen refractive index
+        "tg": 0,  # microns, coverslip thickness
+        "tg0": 0,  # microns, coverslip thickness design value
     }
-    ex_lens = {**water_lens, 'NA': 0.28}
-    ex_wvl = 0.638 
-    em_lens = {**water_lens, 'NA': 0.62}
-    em_wvl = 0.721 
+    ex_lens = {**water_lens, "NA": 0.28}
+    ex_wvl = 0.638
+    em_lens = {**water_lens, "NA": 0.62}
+    em_wvl = 0.721
 
     # mismatch between the focal point of the excitation beam
     # and the point source, along the propogation direction
@@ -196,23 +186,22 @@ else:
 
     # The psf model to use
     # can be any of {'vectorial', 'scalar', or 'microscpsf'}
-    func = 'vectorial'
+    func = "vectorial"
 
     # the main function
     depths = np.linspace(0, z_size, 150)
 
-
     # ----------------------------------------------------------
     # 1. DEFINE OVERSAMPLING PARAMETERS
     # ----------------------------------------------------------
-    # The oversample factor defines how many fine sub-pixels 
+    # The oversample factor defines how many fine sub-pixels
     # make up one real physical pixel along one axis.
     # Must be an odd number to keep the PSF centered perfectly.
-    oversample_factor = 7 
+    oversample_factor = 7
 
     # Calculate the fine resolution grid
     fine_dxy = voxel_xy / oversample_factor
-    fine_dz  = voxel_z / oversample_factor
+    fine_dz = voxel_z / oversample_factor
 
     # Scale up the grid dimensions correspondingly
     fine_nx = nx * oversample_factor
@@ -227,38 +216,38 @@ else:
     psfs = []
 
     for depth in depths:
-        
+
         # Step A: Compute the PSF on the highly resolved optical grid
         # This captures all fine diffraction rings without aliasing
         ex_psf, em_psf, fine_psf_depth = psfm.tot_psf(
-            nx=fine_nx, 
-            nz=fine_nz, 
-            dxy=fine_dxy, 
-            dz=fine_dz, 
+            nx=fine_nx,
+            nz=fine_nz,
+            dxy=fine_dxy,
+            dz=fine_dz,
             pz=depth * voxel_z,
-            x_offset=x_offset, 
+            x_offset=x_offset,
             z_offset=z_offset,
-            ex_wvl=ex_wvl, 
+            ex_wvl=ex_wvl,
             em_wvl=em_wvl,
-            ex_params=ex_lens, 
+            ex_params=ex_lens,
             em_params=em_lens,
-            psf_func=func
+            psf_func=func,
         )
-        
+
         # Step B: Physical camera pixel integration (Binning)
         # We simulate the camera pixel area by summing up the fine sub-pixels
         # block_size represents the physical dimensions of one coarse camera pixel
         coarse_psf = block_reduce(
-            fine_psf_depth, 
-            block_size=(oversample_factor, oversample_factor, oversample_factor), 
-            func=np.sum
+            fine_psf_depth,
+            block_size=(oversample_factor, oversample_factor, oversample_factor),
+            func=np.sum,
         )
-        
+
         # Step C: Normalize the PSF to ensure energy conservation
-        # The sum of all values in the PSF must be 1 so it doesn't artificially 
+        # The sum of all values in the PSF must be 1 so it doesn't artificially
         # brighten or darken the image during convolution.
         coarse_psf = coarse_psf / coarse_psf.sum()
-        
+
         psfs.append(coarse_psf)
 
     # Save the final physically accurate PSFs
@@ -273,7 +262,7 @@ else:
         "NA_em": em_lens["NA"],
         "ex_wvl": ex_wvl,
         "em_wvl": em_wvl,
-        "depths": depths.tolist()
+        "depths": depths.tolist(),
     }
 
     with open("psf_params.json", "w") as f:
@@ -282,11 +271,7 @@ else:
 # VISUALIZE 3 SELECTED PSFs
 # ==========================================================
 
-plot_indices = [
-    0,
-    len(depths) // 2,
-    len(depths) - 1
-]
+plot_indices = [0, len(depths) // 2, len(depths) - 1]
 
 for plot_idx in plot_indices:
 
@@ -304,17 +289,10 @@ for plot_idx in plot_indices:
     ax[0].imshow(
         psf[psf.shape[0] // 2],
         norm=PowerNorm(0.4),
-        extent=[
-            -nx // 2 * dxy,
-             nx // 2 * dxy,
-            -nx // 2 * dxy,
-             nx // 2 * dxy
-        ]
+        extent=[-nx // 2 * dxy, nx // 2 * dxy, -nx // 2 * dxy, nx // 2 * dxy],
     )
 
-    ax[0].set_title(
-        f"PSF - XY | depth = {depth_um:.1f} µm"
-    )
+    ax[0].set_title(f"PSF - XY | depth = {depth_um:.1f} µm")
     ax[0].set_xlabel("X [µm]")
     ax[0].set_ylabel("Y [µm]")
 
@@ -325,17 +303,10 @@ for plot_idx in plot_indices:
         psf[:, psf.shape[1] // 2],
         norm=PowerNorm(0.4),
         aspect="auto",
-        extent=[
-            -nx // 2 * dxy,
-             nx // 2 * dxy,
-            -nz // 2 * dz,
-             nz // 2 * dz
-        ]
+        extent=[-nx // 2 * dxy, nx // 2 * dxy, -nz // 2 * dz, nz // 2 * dz],
     )
 
-    ax[1].set_title(
-        f"PSF - XZ | depth = {depth_um:.1f} µm"
-    )
+    ax[1].set_title(f"PSF - XZ | depth = {depth_um:.1f} µm")
     ax[1].set_xlabel("X [µm]")
     ax[1].set_ylabel("Z [µm]")
 
@@ -344,6 +315,7 @@ for plot_idx in plot_indices:
 # ==========================================================
 # FUNCTION: DEPTH-DEPENDENT OPTICAL BLUR
 # ==========================================================
+
 
 def apply_optical_blur(gt, psfs, depths):
 
@@ -369,11 +341,7 @@ def apply_optical_blur(gt, psfs, depths):
 
             if 0 <= out_z < z_max:
 
-                blur_contribution = fftconvolve(
-                    gt[z],
-                    psf_3d[dz_psf],
-                    mode="same"
-                )
+                blur_contribution = fftconvolve(gt[z], psf_3d[dz_psf], mode="same")
 
                 optical[out_z] += blur_contribution
 
@@ -384,15 +352,16 @@ def apply_optical_blur(gt, psfs, depths):
 
     return optical
 
+
 # ==========================================================
 # FUNCTION: ANISOTROPIC SAMPLING
 # ==========================================================
 
+
 def apply_sampling(optical, voxel_z, voxel_xy, sampling_mode):
 
     truth_space = ShapeScaleSpace(
-        shape=optical.shape,
-        scale=(voxel_z, voxel_xy, voxel_xy)
+        shape=optical.shape, scale=(voxel_z, voxel_xy, voxel_xy)
     )
 
     optical_xr = xr.DataArray(
@@ -413,35 +382,27 @@ def apply_sampling(optical, voxel_z, voxel_xy, sampling_mode):
 
         print("Applying sparse Z sampling: downscale=(4, 1, 1)")
 
-        space = DownscaledSpace(
-            reference=truth_space,
-            downscale=(4, 1, 1)
-        )
+        space = DownscaledSpace(reference=truth_space, downscale=(4, 1, 1))
 
         sampled = space.rescale(optical_xr)
 
-        sampled = sampled / 4 #get back to [0,1]
+        sampled = sampled / 4  # get back to [0,1]
     return sampled
-
 
 
 # ==========================================================
 # FUNCTION: CAMERA
 # ==========================================================
 
-camera = ms.CameraCCD(
-    read_noise=1.0,
-    dark_current=0.01
-)
+camera = ms.CameraCCD(read_noise=1.0, dark_current=0.01)
+
 
 def apply_camera(sampled, photon_scale):
 
     EXPOSURE_MS = 100
 
     measurement = camera.render(
-        sampled * photon_scale,
-        exposure_ms=EXPOSURE_MS,
-        add_poisson=True
+        sampled * photon_scale, exposure_ms=EXPOSURE_MS, add_poisson=True
     )
 
     camera_output = np.asarray(measurement.squeeze())
@@ -451,15 +412,17 @@ def apply_camera(sampled, photon_scale):
 
     degraded = camera_output.astype(np.float32) - camera.offset
     degraded *= camera.adc_gain
-    degraded /= (photon_scale * exposure_s)
-    
+    degraded /= photon_scale * exposure_s
+
     degraded = np.clip(degraded, 0, 1)
 
     return degraded
 
+
 # ==========================================================
 # PROCESS ONE CHANNEL
 # ==========================================================
+
 
 def simulate_channel(name, gt):
 
@@ -475,11 +438,7 @@ def simulate_channel(name, gt):
     # 1. Optical blur
     # ------------------------------------------------------
 
-    optical = apply_optical_blur(
-        gt,
-        psfs,
-        depths
-    )
+    optical = apply_optical_blur(gt, psfs, depths)
     print(
         f"Optical  | min={optical.min():.6f} | "
         f"max={optical.max():.6f} | "
@@ -490,12 +449,7 @@ def simulate_channel(name, gt):
     # 2. Anisotropic sampling
     # ------------------------------------------------------
 
-    sampled = apply_sampling(
-        optical,
-        voxel_z,
-        voxel_xy,
-        sampling_mode
-    )
+    sampled = apply_sampling(optical, voxel_z, voxel_xy, sampling_mode)
     print(
         f"Sampled  | min={sampled.min().item():.6f} | "
         f"max={sampled.max().item():.6f} | "
@@ -504,11 +458,9 @@ def simulate_channel(name, gt):
     # ------------------------------------------------------
     # 3. Camera noise
     # ------------------------------------------------------
-    photon_scale=2000
-    measurement = apply_camera(sampled,photon_scale)
-    degraded = np.asarray(
-        measurement.squeeze()
-    )
+    photon_scale = 2000
+    measurement = apply_camera(sampled, photon_scale)
+    degraded = np.asarray(measurement.squeeze())
     print(
         f"Camera   | min={degraded.min():.6f} | "
         f"max={degraded.max():.6f} | "
@@ -524,21 +476,17 @@ def simulate_channel(name, gt):
         "gt": gt,
         "optical": optical,
         "sampled": sampled.squeeze().values,
-        "degraded": degraded
+        "degraded": degraded,
     }
+
+
 # ==========================================================
 # RUN H AND E
 # ==========================================================
 
-results_H = simulate_channel(
-    "H",
-    H
-)
+results_H = simulate_channel("H", H)
 
-results_E = simulate_channel(
-    "E",
-    E
-)
+results_E = simulate_channel("E", E)
 # ==========================================================
 # VISUALIZATION
 # ==========================================================
@@ -558,11 +506,7 @@ stages_E = [
 ]
 
 
-fig, axes = plt.subplots(
-    4,
-    4,
-    figsize=(18, 16)
-)
+fig, axes = plt.subplots(4, 4, figsize=(18, 16))
 
 
 for row, stages in enumerate([stages_H, stages_E]):
@@ -573,20 +517,13 @@ for row, stages in enumerate([stages_H, stages_E]):
         y = vol.shape[1] // 2
 
         # XY
-        axes[row * 2, col].imshow(
-            vol[z],
-            cmap="gray"
-        )
+        axes[row * 2, col].imshow(vol[z], cmap="gray")
 
         axes[row * 2, col].set_title(title)
         axes[row * 2, col].axis("off")
 
         # XZ
-        axes[row * 2 + 1, col].imshow(
-            vol[:, y, :],
-            cmap="gray",
-            aspect="auto"
-        )
+        axes[row * 2 + 1, col].imshow(vol[:, y, :], cmap="gray", aspect="auto")
 
         axes[row * 2 + 1, col].axis("off")
 
@@ -606,9 +543,7 @@ if sampling_mode == "sparse":
 else:
     sampling_suffix = "no_sparse"
 
-output_path = (
-    f"c002_B_subvol_006_simulation_results_{sampling_suffix}.h5"
-)
+output_path = f"c002_B_subvol_006_simulation_results_{sampling_suffix}.h5"
 
 
 with h5py.File(output_path, "w") as f:
@@ -617,12 +552,8 @@ with h5py.File(output_path, "w") as f:
     # H
     # ------------------------------
 
-
     f.create_dataset(
-        "H",
-        data=results_H["degraded"],
-        compression="gzip",
-        compression_opts=3
+        "H", data=results_H["degraded"], compression="gzip", compression_opts=3
     )
 
     # ------------------------------
@@ -630,10 +561,7 @@ with h5py.File(output_path, "w") as f:
     # ------------------------------
 
     f.create_dataset(
-        "E",
-        data=results_E["degraded"],
-        compression="gzip",
-        compression_opts=3
+        "E", data=results_E["degraded"], compression="gzip", compression_opts=3
     )
 
     # ------------------------------
@@ -644,10 +572,8 @@ with h5py.File(output_path, "w") as f:
     f.attrs["voxel_z_um"] = voxel_z
     f.attrs["sampling_mode"] = sampling_mode
     f.attrs["description"] = (
-        "Microsim depth-dependent degradation "
-        "for H and E channels"
+        "Microsim depth-dependent degradation " "for H and E channels"
     )
 
 
 print(f"\nSaved simulation results to: {output_path}")
-

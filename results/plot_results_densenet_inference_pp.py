@@ -1,20 +1,17 @@
-import pandas as pd
-import matplotlib.pyplot as plt
 from pathlib import Path
-from matplotlib.ticker import FormatStrFormatter
+
+import matplotlib.pyplot as plt
+import pandas as pd
 from matplotlib.patches import Patch
+from matplotlib.ticker import FormatStrFormatter
 
 # ==========================================================
 # LOAD DATA
 # ==========================================================
 overlap = 10
 
-df_interp_linear = pd.read_parquet(
-    f"results_interpolation_overlap_{overlap}.parquet"
-)
-df_interp = pd.read_parquet(
-    f"results_bspline_3d.parquet"
-)
+df_interp_linear = pd.read_parquet(f"results_interpolation_overlap_{overlap}.parquet")
+df_interp = pd.read_parquet(f"results_bspline_3d.parquet")
 df_local = pd.read_parquet(f"results_model_local_val_500_overlap_{overlap}.parquet")
 df_global = pd.read_parquet(f"results_model_global_overlap_{overlap}.parquet")
 
@@ -27,18 +24,19 @@ image_dir.mkdir(exist_ok=True)
 # ==========================================================
 # MATPLOTLIB SETTINGS
 # ==========================================================
-plt.rcParams.update({
-    "text.usetex": False,
-    "font.family": "sans-serif",
-    "font.sans-serif": ["Liberation Sans"],
-
-    "font.size": 14,
-    "axes.labelsize": 14,
-    "axes.titlesize": 15,
-    "xtick.labelsize": 14,
-    "ytick.labelsize": 12,
-    "axes.linewidth": 0.8,
-})
+plt.rcParams.update(
+    {
+        "text.usetex": False,
+        "font.family": "sans-serif",
+        "font.sans-serif": ["Liberation Sans"],
+        "font.size": 14,
+        "axes.labelsize": 14,
+        "axes.titlesize": 15,
+        "xtick.labelsize": 14,
+        "ytick.labelsize": 12,
+        "axes.linewidth": 0.8,
+    }
+)
 
 # ==========================================================
 # COLORS
@@ -53,24 +51,15 @@ colors = [
 # CONFIGURATION
 # ==========================================================
 metric_groups = [
-    ("3D PSNR (dB) $\\uparrow$",
-     ["psnr_h", "psnr_e", "psnr_mean"]),
-
-    ("3D SSIM (A.U.) $\\uparrow$",
-     ["ssim_h", "ssim_e", "ssim_mean"]),
-
-    ("3D HFEN (A.U.) $\\downarrow$",
-     ["hfen_h", "hfen_e", "hfen_mean"])
+    ("3D PSNR (dB) $\\uparrow$", ["psnr_h", "psnr_e", "psnr_mean"]),
+    ("3D SSIM (A.U.) $\\uparrow$", ["ssim_h", "ssim_e", "ssim_mean"]),
+    ("3D HFEN (A.U.) $\\downarrow$", ["hfen_h", "hfen_e", "hfen_mean"]),
 ]
 
 # ==========================================================
 # FIGURE
 # ==========================================================
-fig, axes = plt.subplots(
-    1,
-    3,
-    figsize=(9.30, 4.57)
-)
+fig, axes = plt.subplots(1, 3, figsize=(9.30, 4.57))
 
 plt.subplots_adjust(
     left=0.057,
@@ -95,7 +84,7 @@ fig.legend(
     loc="lower center",
     ncol=3,
     frameon=False,
-    bbox_to_anchor=(0.5, -0.04)
+    bbox_to_anchor=(0.5, -0.04),
 )
 
 for ax, (ylabel, metrics) in zip(axes, metric_groups):
@@ -106,7 +95,7 @@ for ax, (ylabel, metrics) in zip(axes, metric_groups):
 
     # Hintergrund
     ax.axvspan(0.5, 3.5, color="#F5F5F5", zorder=0)
-    ax.axvspan(3.5, 6.5, color="white",   zorder=0)
+    ax.axvspan(3.5, 6.5, color="white", zorder=0)
     ax.axvspan(6.5, 9.5, color="#F5F5F5", zorder=0)
 
     # Grid
@@ -121,14 +110,15 @@ for ax, (ylabel, metrics) in zip(axes, metric_groups):
     data = []
 
     for metric in metrics:
-        data.extend([
-            df_interp[metric],
-            df_local[metric],
-            df_global[metric],
-        ])
+        data.extend(
+            [
+                df_interp[metric],
+                df_local[metric],
+                df_global[metric],
+            ]
+        )
 
-    positions = [1,2,3,4,5,6,7,8,9]
-
+    positions = [1, 2, 3, 4, 5, 6, 7, 8, 9]
 
     bp = ax.boxplot(
         data,
@@ -187,11 +177,8 @@ for ax, (ylabel, metrics) in zip(axes, metric_groups):
     ax.set_ylabel(ylabel)
     ax.set_ylabel(ylabel, labelpad=2)
 
-
     if "SSIM" in ylabel:
-        ax.yaxis.set_major_formatter(
-            FormatStrFormatter("%.2f")
-        )
+        ax.yaxis.set_major_formatter(FormatStrFormatter("%.2f"))
 # ==========================================================
 # SAVE
 # ==========================================================

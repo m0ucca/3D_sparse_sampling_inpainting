@@ -1,19 +1,19 @@
-import torch
-import numpy as np
 import argparse
-import h5py
 import json
-from pathlib import Path
-import re
-import napari
-import sys
 import os
+import re
+import sys
+from pathlib import Path
+
+import h5py
+import napari
+import numpy as np
+import torch
 
 sys.path.append(os.path.abspath(".."))
-from src.model_densenet import DenseNet
-from src.model_densenet import DenseNet_with_global
 from tqdm import tqdm
 
+from src.model_densenet import DenseNet, DenseNet_with_global
 
 # =========================================================
 # CONFIG
@@ -24,8 +24,8 @@ model_config = {
     "num_dense_blocks": 5,
     "num_layers_per_block": 5,
     "number_of_channels": 10,
-    "channels": "HE",   # supports H, E, HE
-    "n_heads": 4
+    "channels": "HE",  # supports H, E, HE
+    "n_heads": 4,
 }
 
 
@@ -47,17 +47,15 @@ def gaussian_3d(dz, dy, dx):
     gy = gaussian_1d(dy)
     gx = gaussian_1d(dx)
 
-    return (
-        gz[:, None, None] *
-        gy[None, :, None] *
-        gx[None, None, :]
-    ).astype(np.float32)
+    return (gz[:, None, None] * gy[None, :, None] * gx[None, None, :]).astype(
+        np.float32
+    )
 
 
 # =========================================================
 # MODEL INFERENCE
 # =========================================================
-def run_model(model, patch,g_vol):
+def run_model(model, patch, g_vol):
     """
     Runs inference for a single patch.
     """
@@ -83,24 +81,30 @@ def main():
 
     parser = argparse.ArgumentParser()
 
-    parser.add_argument("--model_path_local",
-                        default="/home/rishabh/Desktop/3D_sparse_sampling_inpainting/densenet_exps_new/best_model.pth")
-    parser.add_argument("--model_path_global",
-                        default="/home/rishabh/Desktop/3D_sparse_sampling_inpainting/densenet_with_global_exps_new/best_model.pth")
+    parser.add_argument(
+        "--model_path_local",
+        default="/home/rishabh/Desktop/3D_sparse_sampling_inpainting/densenet_exps_new/best_model.pth",
+    )
+    parser.add_argument(
+        "--model_path_global",
+        default="/home/rishabh/Desktop/3D_sparse_sampling_inpainting/densenet_with_global_exps_new/best_model.pth",
+    )
 
+    parser.add_argument(
+        "--volume",
+        default="/media/rishabh/SSD_1/Data_Pathology_3D/subvolumes/test/interpolated/c002_B_subvol_006_sparse5_interpolated.h5",
+    )
 
-    parser.add_argument("--volume",
-                        default="/media/rishabh/SSD_1/Data_Pathology_3D/subvolumes/test/interpolated/c002_B_subvol_006_sparse5_interpolated.h5")
-
-    parser.add_argument("--coords_path",
-                        default="/media/rishabh/SSD_1/Data_Pathology_3D/subvolumes/test/patch_coordinates_test_128_overlap_10.json")
+    parser.add_argument(
+        "--coords_path",
+        default="/media/rishabh/SSD_1/Data_Pathology_3D/subvolumes/test/patch_coordinates_test_128_overlap_10.json",
+    )
 
     parser.add_argument("--index", type=int, default=0)
 
     args = parser.parse_args()
 
     print(f"Device: {device}")
-
 
     # =====================================================
     # IDENTIFY VOLUME
@@ -116,7 +120,7 @@ def main():
     # PATHS
     # =====================================================
     volume_dir = volume_path.parent
-    base_dir = volume_dir.parent 
+    base_dir = volume_dir.parent
     interp_path = volume_path
     full_path = base_dir / "full" / f"{volume_id}.h5"
     global_path = base_dir / "downsampled_256" / f"{volume_id}_sparse5_downsampled.h5"
@@ -130,7 +134,7 @@ def main():
 
     with h5py.File(full_path, "r") as f_gt:
         if model_config["channels"] == "H":
-            gt = f_gt["H"][:]   # shape: (Z, Y, X)
+            gt = f_gt["H"][:]  # shape: (Z, Y, X)
 
         elif model_config["channels"] == "E":
             gt = f_gt["E"][:]
@@ -169,18 +173,17 @@ def main():
     if len(meta) == 0:
         raise ValueError(f"No patches found for volume {volume_id}")
 
-
     # =====================================================
     # LOAD MODEL
     # =====================================================
     print("Loading model...")
 
     model_global = DenseNet_with_global(
-    num_dense_blocks=model_config["num_dense_blocks"],
-    num_layers_per_block=model_config["num_layers_per_block"],
-    channels=model_config["channels"],
-    number_of_channels=model_config["number_of_channels"],
-    n_heads=model_config["n_heads"]
+        num_dense_blocks=model_config["num_dense_blocks"],
+        num_layers_per_block=model_config["num_layers_per_block"],
+        channels=model_config["channels"],
+        number_of_channels=model_config["number_of_channels"],
+        n_heads=model_config["n_heads"],
     ).to(device)
 
     model_local = DenseNet(
@@ -188,9 +191,9 @@ def main():
         num_layers_per_block=model_config["num_layers_per_block"],
         channels=model_config["channels"],
         number_of_channels=model_config["number_of_channels"],
-        n_heads=model_config["n_heads"]
-        ).to(device)    
-    
+        n_heads=model_config["n_heads"],
+    ).to(device)
+
     ckpt_global = torch.load(args.model_path_global, map_location=device)
     model_global.load_state_dict(ckpt_global["ema_model"])
     model_global.eval()
@@ -200,37 +203,28 @@ def main():
     model_local.eval()
 
     # =====================================================
-    # LOAD DOWNSAMPLED GLOBAL VOLUME 
+    # LOAD DOWNSAMPLED GLOBAL VOLUME
     # =====================================================
     with h5py.File(global_path, "r", swmr=True, libver="latest") as f:
 
         if model_config["channels"] == "H":
             h = f["H"][:]
-            confidence = f["confidence"][:]   
+            confidence = f["confidence"][:]
 
-            g_vol = np.stack(
-                [h, confidence],
-                axis=0
-            )
+            g_vol = np.stack([h, confidence], axis=0)
         elif model_config["channels"] == "E":
             e = f["E"][:]
-            confidence = f["confidence"][:]   
+            confidence = f["confidence"][:]
 
-            g_vol = np.stack(
-                [e, confidence],
-                axis=0
-            )
+            g_vol = np.stack([e, confidence], axis=0)
         elif model_config["channels"] == "HE":
 
             h = f["H"][:]
             e = f["E"][:]
 
-            confidence = f["confidence"][:]   
+            confidence = f["confidence"][:]
 
-            g_vol = np.stack(
-                [h, e, confidence],
-                axis=0
-            )
+            g_vol = np.stack([h, e, confidence], axis=0)
         g_vol = torch.from_numpy(g_vol.astype(np.float32)).unsqueeze(0).to(device)
 
     # =====================================================
@@ -243,7 +237,6 @@ def main():
     channels = model_config["channels"]
     out_ch = 2 if channels == "HE" else 1
 
-
     # =====================================================
     # ALLOCATION
     # =====================================================
@@ -251,7 +244,6 @@ def main():
     weight_global = np.zeros((1, max_z, max_y, max_x), dtype=np.float32)
     recon_local = np.zeros((out_ch, max_z, max_y, max_x), dtype=np.float32)
     weight_local = np.zeros((1, max_z, max_y, max_x), dtype=np.float32)
-
 
     # =====================================================
     # RECONSTRUCTION LOOP
@@ -267,20 +259,20 @@ def main():
     else:
         w_exp = w[None, ...]
 
-    for item in tqdm(meta,total=len(meta), desc="Reconstructing volume", unit="patch"):
+    for item in tqdm(meta, total=len(meta), desc="Reconstructing volume", unit="patch"):
 
         z, y, x = item["start_coord"]
         dz, dy, dx = item["patch_size"]
 
-        patch = interp[:, z:z+dz, y:y+dy, x:x+dx]
+        patch = interp[:, z : z + dz, y : y + dy, x : x + dx]
         pred_local = run_model(model_local, patch, None)
         pred_global = run_model(model_global, patch, g_vol)
 
-        recon_global[:, z:z+dz, y:y+dy, x:x+dx] += pred_global * w_exp
-        recon_local[:, z:z+dz, y:y+dy, x:x+dx] += pred_local * w_exp
+        recon_global[:, z : z + dz, y : y + dy, x : x + dx] += pred_global * w_exp
+        recon_local[:, z : z + dz, y : y + dy, x : x + dx] += pred_local * w_exp
 
-        weight_global[:, z:z+dz, y:y+dy, x:x+dx] += w       
-        weight_local[:, z:z+dz, y:y+dy, x:x+dx] += w
+        weight_global[:, z : z + dz, y : y + dy, x : x + dx] += w
+        weight_local[:, z : z + dz, y : y + dy, x : x + dx] += w
     # =====================================================
     # NORMALIZATION
     # =====================================================
@@ -291,18 +283,16 @@ def main():
     # ERROR MAP
     # =====================================================
     error_interpol = np.abs(gt - interp)
-    error_local    = np.abs(gt - recon_local)
-    error_global   = np.abs(gt - recon_global)
+    error_local = np.abs(gt - recon_local)
+    error_global = np.abs(gt - recon_global)
 
-    global_max = max(
-        error_interpol.max(),
-        error_local.max(),
-        error_global.max()
-    ) + 1e-8 #all equally scaled for comparison 
+    global_max = (
+        max(error_interpol.max(), error_local.max(), error_global.max()) + 1e-8
+    )  # all equally scaled for comparison
 
     error_interpol /= global_max
-    error_local    /= global_max
-    error_global   /= global_max
+    error_local /= global_max
+    error_global /= global_max
     # =====================================================
     # VISUALIZATION
     # =====================================================
@@ -314,7 +304,7 @@ def main():
     viewer.scale_bar.visible = True
     viewer.scale_bar.unit = "µm"
 
-    # HE 
+    # HE
     if model_config["channels"] == "HE":
         viewer.add_image(
             gt[0],
@@ -323,7 +313,7 @@ def main():
             colormap="blue",
             opacity=1,
             iso_threshold=0.2,
-            scale=voxel_size
+            scale=voxel_size,
         )
 
         viewer.add_image(
@@ -333,9 +323,9 @@ def main():
             colormap="pink",
             opacity=1,
             iso_threshold=0.2,
-            scale=voxel_size
+            scale=voxel_size,
         )
-        #interpolation 
+        # interpolation
         viewer.add_image(
             interp[0],
             name="Interpolation H",
@@ -343,7 +333,7 @@ def main():
             colormap="blue",
             opacity=1,
             iso_threshold=0.2,
-            scale=voxel_size
+            scale=voxel_size,
         )
 
         viewer.add_image(
@@ -353,7 +343,7 @@ def main():
             colormap="pink",
             opacity=1,
             iso_threshold=0.2,
-            scale=voxel_size
+            scale=voxel_size,
         )
         # PREDICTION LOCAL
         viewer.add_image(
@@ -363,7 +353,7 @@ def main():
             colormap="blue",
             opacity=1,
             iso_threshold=0.2,
-            scale=voxel_size
+            scale=voxel_size,
         )
 
         viewer.add_image(
@@ -373,7 +363,7 @@ def main():
             colormap="pink",
             opacity=1,
             iso_threshold=0.2,
-            scale=voxel_size
+            scale=voxel_size,
         )
         # PREDICTION GLOBAL
         viewer.add_image(
@@ -383,7 +373,7 @@ def main():
             colormap="blue",
             opacity=1,
             iso_threshold=0.2,
-            scale=voxel_size
+            scale=voxel_size,
         )
 
         viewer.add_image(
@@ -393,9 +383,9 @@ def main():
             colormap="pink",
             opacity=1,
             iso_threshold=0.2,
-            scale=voxel_size
+            scale=voxel_size,
         )
-        #error 
+        # error
         viewer.add_image(
             error_interpol[0],
             name="Error Interpolation H",
@@ -403,7 +393,7 @@ def main():
             colormap="inferno",
             opacity=1,
             iso_threshold=0.2,
-            scale=voxel_size
+            scale=voxel_size,
         )
 
         viewer.add_image(
@@ -413,7 +403,7 @@ def main():
             colormap="inferno",
             opacity=1,
             iso_threshold=0.2,
-            scale=voxel_size
+            scale=voxel_size,
         )
 
         viewer.add_image(
@@ -423,7 +413,7 @@ def main():
             colormap="inferno",
             opacity=1,
             iso_threshold=0.2,
-            scale=voxel_size
+            scale=voxel_size,
         )
 
         viewer.add_image(
@@ -433,7 +423,7 @@ def main():
             colormap="inferno",
             opacity=1,
             iso_threshold=0.2,
-            scale=voxel_size
+            scale=voxel_size,
         )
         viewer.add_image(
             error_global[0],
@@ -442,7 +432,7 @@ def main():
             colormap="inferno",
             opacity=1,
             iso_threshold=0.2,
-            scale=voxel_size
+            scale=voxel_size,
         )
 
         viewer.add_image(
@@ -452,7 +442,7 @@ def main():
             colormap="inferno",
             opacity=1,
             iso_threshold=0.2,
-            scale=voxel_size
+            scale=voxel_size,
         )
     elif model_config["channels"] == "H":
         viewer.add_image(
@@ -462,7 +452,7 @@ def main():
             colormap="blue",
             opacity=1,
             iso_threshold=0.2,
-            scale=voxel_size
+            scale=voxel_size,
         )
         viewer.add_image(
             interp,
@@ -471,7 +461,7 @@ def main():
             colormap="blue",
             opacity=1,
             iso_threshold=0.2,
-            scale=voxel_size
+            scale=voxel_size,
         )
         viewer.add_image(
             recon_local[0],
@@ -480,7 +470,7 @@ def main():
             colormap="blue",
             opacity=1,
             iso_threshold=0.2,
-            scale=voxel_size
+            scale=voxel_size,
         )
         viewer.add_image(
             recon_global[0],
@@ -489,7 +479,7 @@ def main():
             colormap="blue",
             opacity=1,
             iso_threshold=0.2,
-            scale=voxel_size
+            scale=voxel_size,
         )
         viewer.add_image(
             error_interpol[0],
@@ -498,7 +488,7 @@ def main():
             colormap="inferno",
             opacity=1,
             iso_threshold=0.2,
-            scale=voxel_size
+            scale=voxel_size,
         )
         viewer.add_image(
             error_local[0],
@@ -507,7 +497,7 @@ def main():
             colormap="inferno",
             opacity=1,
             iso_threshold=0.2,
-            scale=voxel_size
+            scale=voxel_size,
         )
         viewer.add_image(
             error_global[0],
@@ -516,7 +506,7 @@ def main():
             colormap="inferno",
             opacity=1,
             iso_threshold=0.2,
-            scale=voxel_size
+            scale=voxel_size,
         )
     elif model_config["channels"] == "E":
         viewer.add_image(
@@ -526,7 +516,7 @@ def main():
             colormap="pink",
             opacity=1,
             iso_threshold=0.2,
-            scale=voxel_size
+            scale=voxel_size,
         )
         viewer.add_image(
             interp,
@@ -535,7 +525,7 @@ def main():
             colormap="pink",
             opacity=1,
             iso_threshold=0.2,
-            scale=voxel_size
+            scale=voxel_size,
         )
         viewer.add_image(
             recon_local[0],
@@ -544,7 +534,7 @@ def main():
             colormap="pink",
             opacity=1,
             iso_threshold=0.2,
-            scale=voxel_size
+            scale=voxel_size,
         )
         viewer.add_image(
             recon_global[0],
@@ -553,8 +543,8 @@ def main():
             colormap="pink",
             opacity=1,
             iso_threshold=0.2,
-            scale=voxel_size
-        )  
+            scale=voxel_size,
+        )
         viewer.add_image(
             error_interpol[0],
             name="Error Interpolation E",
@@ -562,7 +552,7 @@ def main():
             colormap="inferno",
             opacity=1,
             iso_threshold=0.2,
-            scale=voxel_size
+            scale=voxel_size,
         )
         viewer.add_image(
             error_local[0],
@@ -571,7 +561,7 @@ def main():
             colormap="inferno",
             opacity=1,
             iso_threshold=0.2,
-            scale=voxel_size
+            scale=voxel_size,
         )
         viewer.add_image(
             error_global[0],
@@ -580,7 +570,7 @@ def main():
             colormap="inferno",
             opacity=1,
             iso_threshold=0.2,
-            scale=voxel_size
+            scale=voxel_size,
         )
     else:
         raise ValueError("Invalid channel config")
@@ -594,4 +584,4 @@ def main():
 if __name__ == "__main__":
     main()
 
-#python inference_densenet_error_map.py 
+# python inference_densenet_error_map.py

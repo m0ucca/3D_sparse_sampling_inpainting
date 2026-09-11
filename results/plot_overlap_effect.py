@@ -1,9 +1,10 @@
+from pathlib import Path
+
+import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-import matplotlib.pyplot as plt
-from pathlib import Path
-from matplotlib.ticker import FormatStrFormatter
 from matplotlib.patches import Patch
+from matplotlib.ticker import FormatStrFormatter
 
 # ==========================================================
 # LOAD DATA
@@ -27,71 +28,50 @@ image_dir.mkdir(exist_ok=True)
 # MATPLOTLIB + LATEX SETTINGS
 # ==========================================================
 
-plt.rcParams.update({
-    "text.usetex": True,
-    "text.latex.preamble": r"""
+plt.rcParams.update(
+    {
+        "text.usetex": True,
+        "text.latex.preamble": r"""
         \usepackage{amsmath}
         \usepackage{newpxtext,newpxmath}
         \DeclareRobustCommand{\bfseries}{\fontseries{b}\selectfont}
     """,
-    "font.family": "serif",
-    "font.serif": ["Palatino"],
-    "font.size": 10,
-    "axes.labelsize": 10,
-    "axes.titlesize": 11,
-    "xtick.labelsize": 9,
-    "ytick.labelsize": 9,
-    "legend.fontsize": 9,
-    "axes.linewidth": 0.8,
-    "xtick.major.width": 0.8,
-    "ytick.major.width": 0.8,
-})
+        "font.family": "serif",
+        "font.serif": ["Palatino"],
+        "font.size": 10,
+        "axes.labelsize": 10,
+        "axes.titlesize": 11,
+        "xtick.labelsize": 9,
+        "ytick.labelsize": 9,
+        "legend.fontsize": 9,
+        "axes.linewidth": 0.8,
+        "xtick.major.width": 0.8,
+        "ytick.major.width": 0.8,
+    }
+)
 # ==========================================================
 # COLORS
 # ==========================================================
 
-colors = [
-    "#D3D3D3",  # 0
-    "#4E79A7",  # 10
-    "#2E8B57"   # 15
-]
+colors = ["#D3D3D3", "#4E79A7", "#2E8B57"]  # 0  # 10  # 15
 
-labels = [
-    "0\\%",
-    "10\\%",
-    "25\\%"
-]
+labels = ["0\\%", "10\\%", "25\\%"]
 
 # ==========================================================
 # METRIC CONFIGURATION
 # ==========================================================
 metrics = {
-    r"3D PSNR (dB) $\uparrow$": [
-        "psnr_h",
-        "psnr_e",
-        "psnr_mean"
-    ],
-    r"3D SSIM (A.U.) $\uparrow$": [
-        "ssim_h",
-        "ssim_e",
-        "ssim_mean"
-    ],
-    r"3D HFEN (A.U.)$\downarrow$": [
-        "hfen_h",
-        "hfen_e",
-        "hfen_mean"
-    ]
+    r"3D PSNR (dB) $\uparrow$": ["psnr_h", "psnr_e", "psnr_mean"],
+    r"3D SSIM (A.U.) $\uparrow$": ["ssim_h", "ssim_e", "ssim_mean"],
+    r"3D HFEN (A.U.)$\downarrow$": ["hfen_h", "hfen_e", "hfen_mean"],
 }
 
-group_labels = [
-    "H",
-    "E",
-    "Mean"
-]
+group_labels = ["H", "E", "Mean"]
 
 # ==========================================================
 # HELPER FUNCTION
 # ==========================================================
+
 
 def get_means(metric):
 
@@ -101,29 +81,17 @@ def get_means(metric):
         df_global_25[metric].mean(),
     ]
 
+
 # ==========================================================
 # CREATE FIGURE
 # ==========================================================
 cm = 1 / 2.54
-fig = plt.figure(
-    figsize=(14.6979 * cm, 8.0 * cm),
-    constrained_layout=False
-)
+fig = plt.figure(figsize=(14.6979 * cm, 8.0 * cm), constrained_layout=False)
 plt.subplots_adjust(
-    left=0.065,
-    right=1,
-    top=0.935,
-    bottom=0.12,
-    wspace=0.3,
-    hspace=0.35
+    left=0.065, right=1, top=0.935, bottom=0.12, wspace=0.3, hspace=0.35
 )
 
-gs = fig.add_gridspec(
-    2,
-    3,
-    height_ratios=[1.0, 0.28],
-    hspace=0.5
-)
+gs = fig.add_gridspec(2, 3, height_ratios=[1.0, 0.28], hspace=0.5)
 
 # ==========================================================
 # HORIZONTAL BAR CHARTS
@@ -136,16 +104,13 @@ for col, (title, metric_names) in enumerate(metrics.items()):
     y = np.arange(len(group_labels)) * 1
     height = 0.225
 
-    values = np.array([
-        get_means(metric)
-        for metric in metric_names
-    ])
+    values = np.array([get_means(metric) for metric in metric_names])
 
     xmin = values.min()
     xmax = values.max()
     margin = 0.12 * (xmax - xmin)
     if "PSNR" in title:
-        offset = 0.23     
+        offset = 0.23
     elif "SSIM" in title:
         offset = 0.0065
     elif "HFEN" in title:
@@ -159,7 +124,7 @@ for col, (title, metric_names) in enumerate(metrics.items()):
             values[:, i],
             height=height,
             color=colors[i],
-            label=labels[i]
+            label=labels[i],
         )
 
         for g, bar in enumerate(bars):
@@ -171,11 +136,9 @@ for col, (title, metric_names) in enumerate(metrics.items()):
             else:
                 best = np.argmax(values[g])
 
-
-
             offset = 0.01 * (xmax - xmin)
 
-            is_best = (i == best)
+            is_best = i == best
 
             text = f"{value:.3f}"
 
@@ -184,11 +147,11 @@ for col, (title, metric_names) in enumerate(metrics.items()):
 
             ax.text(
                 value + offset,
-                bar.get_y() + bar.get_height()/2+0.025,
+                bar.get_y() + bar.get_height() / 2 + 0.025,
                 text,
                 va="center",
                 ha="left",
-                fontsize=8
+                fontsize=8,
             )
     ax.set_title(title)
 
@@ -197,21 +160,12 @@ for col, (title, metric_names) in enumerate(metrics.items()):
     ax.tick_params(axis="y", pad=1)
     ax.invert_yaxis()
 
-    ax.grid(
-        axis="x",
-        linestyle=":",
-        linewidth=0.5,
-        alpha=0.4
-    )
+    ax.grid(axis="x", linestyle=":", linewidth=0.5, alpha=0.4)
 
     ax.spines["top"].set_visible(False)
     ax.spines["right"].set_visible(False)
 fig.legend(
-    labels,
-    loc="lower center",
-    ncol=3,
-    frameon=False,
-    bbox_to_anchor=(0.5, -0.045)
+    labels, loc="lower center", ncol=3, frameon=False, bbox_to_anchor=(0.5, -0.045)
 )
 
 # ==========================================================
@@ -223,18 +177,9 @@ ax = fig.add_subplot(gs[1, :])
 times = [141, 184, 312]
 overlaps = ["0\\%", "10\\%", "25\\%"]
 
-y = np.arange(len(overlaps)) 
+y = np.arange(len(overlaps))
 
-bars = ax.barh(
-    y,
-    times,
-    height=0.9,
-    color=[
-        colors[0],
-        colors[1],
-        colors[2]
-    ]
-)
+bars = ax.barh(y, times, height=0.9, color=[colors[0], colors[1], colors[2]])
 
 best = np.argmin(times)
 
@@ -247,8 +192,8 @@ ax.set_xlim(xmin - margin, xmax + offset)
 for i, bar in enumerate(bars):
     left = ax.get_xlim()[0]
 
-    offset = 0.01 * (xmax - xmin)-1.25
-    is_best = (i == best)
+    offset = 0.01 * (xmax - xmin) - 1.25
+    is_best = i == best
 
     text = f"{times[i]} s"
 
@@ -257,11 +202,11 @@ for i, bar in enumerate(bars):
 
     ax.text(
         times[i] + offset,
-        bar.get_y() + bar.get_height()/2+0.1,
+        bar.get_y() + bar.get_height() / 2 + 0.1,
         text,
         va="center",
         ha="left",
-        fontsize=8
+        fontsize=8,
     )
 
 ax.set_title(r"Inference Time (s) $\downarrow$")
@@ -271,12 +216,7 @@ ax.set_yticklabels(overlaps)
 ax.tick_params(axis="y", pad=5)
 ax.invert_yaxis()
 
-ax.grid(
-    axis="x",
-    linestyle=":",
-    linewidth=0.5,
-    alpha=0.4
-)
+ax.grid(axis="x", linestyle=":", linewidth=0.5, alpha=0.4)
 
 ax.spines["top"].set_visible(False)
 ax.spines["right"].set_visible(False)
@@ -294,78 +234,66 @@ plt.show()
 # OUTPUT DIRECTORY
 # ==========================================================
 
-image_dir = Path(
-    "/home/rishabh/Desktop/3D_sparse_sampling_inpainting/images"
-)
+image_dir = Path("/home/rishabh/Desktop/3D_sparse_sampling_inpainting/images")
 image_dir.mkdir(exist_ok=True)
 
 # ==========================================================
 # MATPLOTLIB SETTINGS
 # ==========================================================
 
-plt.rcParams.update({
-    "text.usetex": True,
-    "text.latex.preamble": r"""
+plt.rcParams.update(
+    {
+        "text.usetex": True,
+        "text.latex.preamble": r"""
     \usepackage{amsmath}
     \usepackage{newpxtext,newpxmath}
     \DeclareRobustCommand{\bfseries}{\fontseries{b}\selectfont}
     """,
-    "font.family": "serif",
-    "font.serif": ["Palatino"],
-    "font.size": 10,
-    "axes.labelsize": 10,
-    "axes.titlesize": 11,
-    "xtick.labelsize": 9,
-    "ytick.labelsize": 9,
-    "legend.fontsize": 9,
-    "axes.linewidth": 0.8,
-    "xtick.major.width": 0.8,
-    "ytick.major.width": 0.8,
-})
+        "font.family": "serif",
+        "font.serif": ["Palatino"],
+        "font.size": 10,
+        "axes.labelsize": 10,
+        "axes.titlesize": 11,
+        "xtick.labelsize": 9,
+        "ytick.labelsize": 9,
+        "legend.fontsize": 9,
+        "axes.linewidth": 0.8,
+        "xtick.major.width": 0.8,
+        "ytick.major.width": 0.8,
+    }
+)
 
 # ==========================================================
 # COLORS = OVERLAP
 # ==========================================================
 
 colors = [
-    "#D3D3D3",   # 0 %
-    "#4E79A7",   # 10 %
-    "#2E8B57",   # 25 %
+    "#D3D3D3",  # 0 %
+    "#4E79A7",  # 10 %
+    "#2E8B57",  # 25 %
 ]
 
-overlap_labels = [
-    "0\\%",
-    "10\\%",
-    "25\\%"
-]
+overlap_labels = ["0\\%", "10\\%", "25\\%"]
 
 # ==========================================================
 # DATA
 # ==========================================================
 
-dfs = [
-    df_global_0,
-    df_global_10,
-    df_global_25
-]
+dfs = [df_global_0, df_global_10, df_global_25]
 
 metrics = [
     ["psnr_h", "psnr_e", "psnr_mean"],
     ["ssim_h", "ssim_e", "ssim_mean"],
-    ["hfen_h", "hfen_e", "hfen_mean"]
+    ["hfen_h", "hfen_e", "hfen_mean"],
 ]
 
 row_titles = [
     r"3D PSNR (dB) $\uparrow$",
     r"3D SSIM (A.U.) $\uparrow$",
-    r"3D HFEN (A.U.) $\downarrow$"
+    r"3D HFEN (A.U.) $\downarrow$",
 ]
 
-group_labels = [
-    "H",
-    "E",
-    "Mean"
-]
+group_labels = ["H", "E", "Mean"]
 
 # ==========================================================
 # FIGURE
@@ -374,19 +302,10 @@ group_labels = [
 cm = 1 / 2.54
 
 fig, axes = plt.subplots(
-    1,
-    3,
-    figsize=(14.6979 * cm, 8.0 * cm),
-    constrained_layout=False
+    1, 3, figsize=(14.6979 * cm, 8.0 * cm), constrained_layout=False
 )
 
-plt.subplots_adjust(
-    left=0.075,
-    right=0.995,
-    bottom=0.22,
-    top=0.91,
-    wspace=0.38
-)
+plt.subplots_adjust(left=0.075, right=0.995, bottom=0.22, top=0.91, wspace=0.38)
 
 # ==========================================================
 # CREATE BOXPLOTS
@@ -410,38 +329,19 @@ for metric_idx, metric_row in enumerate(metrics):
 
         for overlap_idx, df in enumerate(dfs):
 
-            data.append(
-                df[metric].dropna().values
-            )
+            data.append(df[metric].dropna().values)
 
-            positions.append(
-                center + (overlap_idx - 1) * 0.85
-            )
+            positions.append(center + (overlap_idx - 1) * 0.85)
 
     # ------------------------------------------------------
     # Alternating background
     # ------------------------------------------------------
 
-    ax.axvspan(
-        0.5,
-        3.5,
-        color="#F5F5F5",
-        zorder=0
-    )
+    ax.axvspan(0.5, 3.5, color="#F5F5F5", zorder=0)
 
-    ax.axvspan(
-        4.5,
-        7.5,
-        color="white",
-        zorder=0
-    )
+    ax.axvspan(4.5, 7.5, color="white", zorder=0)
 
-    ax.axvspan(
-        8.5,
-        11.5,
-        color="#F5F5F5",
-        zorder=0
-    )
+    ax.axvspan(8.5, 11.5, color="#F5F5F5", zorder=0)
 
     # ------------------------------------------------------
     # BOXPLOT
@@ -453,31 +353,17 @@ for metric_idx, metric_row in enumerate(metrics):
         widths=0.65,
         patch_artist=True,
         showfliers=True,
-
-        medianprops=dict(
-            color="black",
-            linewidth=1.2
-        ),
-
-        whiskerprops=dict(
-            linewidth=0.9
-        ),
-
-        capprops=dict(
-            linewidth=0.9
-        ),
-
-        boxprops=dict(
-            linewidth=0.9
-        ),
-
+        medianprops=dict(color="black", linewidth=1.2),
+        whiskerprops=dict(linewidth=0.9),
+        capprops=dict(linewidth=0.9),
+        boxprops=dict(linewidth=0.9),
         flierprops=dict(
             marker="+",
             markersize=3,
             markerfacecolor="black",
             markeredgecolor="black",
-            alpha=0.3
-        )
+            alpha=0.3,
+        ),
     )
 
     # ------------------------------------------------------
@@ -488,9 +374,7 @@ for metric_idx, metric_row in enumerate(metrics):
 
         overlap_idx = k % 3
 
-        patch.set_facecolor(
-            colors[overlap_idx]
-        )
+        patch.set_facecolor(colors[overlap_idx])
 
     # ------------------------------------------------------
     # X AXIS
@@ -498,14 +382,9 @@ for metric_idx, metric_row in enumerate(metrics):
 
     ax.set_xticks([2, 6, 10])
 
-    ax.set_xticklabels(
-        group_labels
-    )
+    ax.set_xticklabels(group_labels)
 
-    ax.set_xlim(
-        0.5,
-        11.5
-    )
+    ax.set_xlim(0.5, 11.5)
 
     # ------------------------------------------------------
     # Y AXIS
@@ -517,36 +396,24 @@ for metric_idx, metric_row in enumerate(metrics):
 
         for df in dfs:
 
-            all_values.extend(
-                df[metric].dropna().values
-            )
+            all_values.extend(df[metric].dropna().values)
 
     ymin = min(all_values)
     ymax = max(all_values)
 
     margin = 0.05 * (ymax - ymin)
 
-    ax.set_ylim(
-        ymin - margin,
-        ymax + margin
-    )
+    ax.set_ylim(ymin - margin, ymax + margin)
 
     if "ssim" in metric_row[0]:
 
-        ax.yaxis.set_major_formatter(
-            FormatStrFormatter("%.2f")
-        )
+        ax.yaxis.set_major_formatter(FormatStrFormatter("%.2f"))
 
     # ------------------------------------------------------
     # GRID
     # ------------------------------------------------------
 
-    ax.grid(
-        axis="y",
-        linestyle=":",
-        linewidth=0.5,
-        alpha=0.4
-    )
+    ax.grid(axis="y", linestyle=":", linewidth=0.5, alpha=0.4)
 
     ax.set_axisbelow(True)
 
@@ -561,31 +428,16 @@ for metric_idx, metric_row in enumerate(metrics):
     # TITLE / LABEL
     # ------------------------------------------------------
 
-    ax.set_title(
-        row_titles[metric_idx],
-        pad=6
-    )
+    ax.set_title(row_titles[metric_idx], pad=6)
 
 # ==========================================================
 # LEGEND
 # ==========================================================
 
 legend_handles = [
-    Patch(
-        facecolor=colors[0],
-        edgecolor="black",
-        label="0\\%"
-    ),
-    Patch(
-        facecolor=colors[1],
-        edgecolor="black",
-        label="10\\%"
-    ),
-    Patch(
-        facecolor=colors[2],
-        edgecolor="black",
-        label="25\\%"
-    )
+    Patch(facecolor=colors[0], edgecolor="black", label="0\\%"),
+    Patch(facecolor=colors[1], edgecolor="black", label="10\\%"),
+    Patch(facecolor=colors[2], edgecolor="black", label="25\\%"),
 ]
 
 fig.legend(
@@ -593,17 +445,13 @@ fig.legend(
     loc="lower center",
     ncol=3,
     frameon=False,
-    bbox_to_anchor=(0.5, 0.045)
+    bbox_to_anchor=(0.5, 0.045),
 )
 
 # ==========================================================
 # SAVE
 # ==========================================================
 
-plt.savefig(
-    image_dir / "boxplots_global_overlap.pdf",
-    dpi=300,
-    bbox_inches="tight"
-)
+plt.savefig(image_dir / "boxplots_global_overlap.pdf", dpi=300, bbox_inches="tight")
 
 plt.show()

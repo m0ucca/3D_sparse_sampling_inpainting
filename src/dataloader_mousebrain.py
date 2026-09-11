@@ -1,12 +1,13 @@
+import json
 import os
+import random
+import time
+from collections import defaultdict
+
 import h5py
 import numpy as np
 import torch
-import random
-import json
-from collections import defaultdict
-from torch.utils.data import Dataset, DataLoader, Sampler 
-import time
+from torch.utils.data import DataLoader, Dataset, Sampler
 
 
 # =========================================================
@@ -21,30 +22,31 @@ class IndependentHierarchicalSampler(Sampler):
     def __iter__(self):
         yielded_count = 0
         main_vols = self.main_volumes.copy()
-        
-        #start again if trough all main volumes loop
-        while yielded_count < self.total_samples:
-            
-            # radnom main volume order 
-            random.shuffle(main_vols) 
 
-            # go trough mixed main voluems 
+        # start again if trough all main volumes loop
+        while yielded_count < self.total_samples:
+
+            # radnom main volume order
+            random.shuffle(main_vols)
+
+            # go trough mixed main voluems
             for mv in main_vols:
-                
-                # safety if max step is reached 
+
+                # safety if max step is reached
                 if yielded_count >= self.total_samples:
-                    return 
-                
-                # random patch 
+                    return
+
+                # random patch
                 idx = random.choice(self.dataset.main_to_indices[mv])
-                
-                #wait until loader needs next patch 
+
+                # wait until loader needs next patch
                 yield idx
-                
+
                 yielded_count += 1
 
     def __len__(self):
         return self.total_samples
+
 
 # =========================================================
 # PATCH DATASET (DenseNet + Diffusion ready)
@@ -64,8 +66,8 @@ class PatchDataset(Dataset):
         full_dir,
         interp_dir=None,
         global_dir=None,
-        mode="dense", # dense or dense_global ort dense_cord or dense_global_cord
-        val_subset_size=None
+        mode="dense",  # dense or dense_global ort dense_cord or dense_global_cord
+        val_subset_size=None,
     ):
         self.meta = meta
         self.base_meta = meta
@@ -74,12 +76,12 @@ class PatchDataset(Dataset):
         self.interp_dir = interp_dir
 
         self.mode = mode
-        #fixed validation subset
+        # fixed validation subset
         self.val_subset_size = val_subset_size
 
         self.global_dir = global_dir
-        #catch volume size 
-        if self.mode in ["dense_cord","dense_global_cord"]: 
+        # catch volume size
+        if self.mode in ["dense_cord", "dense_global_cord"]:
 
             self.volume_shapes = {}
 
@@ -89,14 +91,11 @@ class PatchDataset(Dataset):
 
                 if vol_id not in self.volume_shapes:
 
-                    path = os.path.join(
-                        self.full_dir,
-                        f"{vol_id}_normalized.h5"
-                    )
+                    path = os.path.join(self.full_dir, f"{vol_id}_normalized.h5")
 
                     with h5py.File(path, "r") as f:
 
-                            self.volume_shapes[vol_id] = f["image"].shape
+                        self.volume_shapes[vol_id] = f["image"].shape
 
         if val_subset_size is not None:
             rng = random.Random(42)
@@ -104,13 +103,12 @@ class PatchDataset(Dataset):
         else:
             self.val_indices = None
             self.main_to_indices = defaultdict(list)
-            
-            for idx, item in enumerate(self.meta):
-                main_vol  = item["volume_id"]
-                self.main_to_indices[main_vol].append(idx)
-                
-            self.main_volumes = list(self.main_to_indices.keys())
 
+            for idx, item in enumerate(self.meta):
+                main_vol = item["volume_id"]
+                self.main_to_indices[main_vol].append(idx)
+
+            self.main_volumes = list(self.main_to_indices.keys())
 
     # -----------------------------------------------------
     def __len__(self):
@@ -120,8 +118,7 @@ class PatchDataset(Dataset):
     def _load_h5_patch(self, path, z, y, x, dz, dy, dx):
         with h5py.File(path, "r", swmr=True, libver="latest") as f:
 
-            data = f["image"][z:z+dz, y:y+dy, x:x+dx]
-
+            data = f["image"][z : z + dz, y : y + dy, x : x + dx]
 
         return data
 
@@ -131,10 +128,10 @@ class PatchDataset(Dataset):
         if self.val_indices is not None:
             item = self.val_indices[idx]
         else:
-            #item = self.meta[0] #train/debug testing !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
-            item = self.meta[idx] 
+            # item = self.meta[0] #train/debug testing !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
+            item = self.meta[idx]
         vol_id = item["volume_id"]
-        z,y,x = item["start_coord"]
+        z, y, x = item["start_coord"]
         dz, dy, dx = item["patch_size"]
 
         full_path = os.path.join(self.full_dir, f"{vol_id}_normalized.h5")
@@ -143,186 +140,111 @@ class PatchDataset(Dataset):
         # INPUT SELECTION
         # =================================================
         if self.mode == "dense":
-            input_path = os.path.join(self.interp_dir, f"{vol_id}_normalized_sparse5_interpolated.h5")
-            inp = self._load_h5_patch(
-                input_path,
-                z, y, x,
-                dz, dy, dx
+            input_path = os.path.join(
+                self.interp_dir, f"{vol_id}_normalized_sparse5_interpolated.h5"
             )
+            inp = self._load_h5_patch(input_path, z, y, x, dz, dy, dx)
 
-            gt = self._load_h5_patch(
-                full_path,
-                z, y, x,
-                dz, dy, dx
-            )
+            gt = self._load_h5_patch(full_path, z, y, x, dz, dy, dx)
             # CONVERT TO TENSOR
             inp = torch.from_numpy(inp.astype(np.float32)).unsqueeze(0)
-            gt  = torch.from_numpy(gt.astype(np.float32)).unsqueeze(0)
+            gt = torch.from_numpy(gt.astype(np.float32)).unsqueeze(0)
             return inp, gt
         elif self.mode == "dense_global":
-            input_path = os.path.join(self.interp_dir, f"{vol_id}_normalized_sparse5_interpolated.h5")
-            inp = self._load_h5_patch(
-                input_path,
-                z, y, x,
-                dz, dy, dx
+            input_path = os.path.join(
+                self.interp_dir, f"{vol_id}_normalized_sparse5_interpolated.h5"
             )
+            inp = self._load_h5_patch(input_path, z, y, x, dz, dy, dx)
 
-            gt = self._load_h5_patch(
-                full_path,
-                z, y, x,
-                dz, dy, dx
+            gt = self._load_h5_patch(full_path, z, y, x, dz, dy, dx)
+            global_path = os.path.join(
+                self.global_dir, f"{vol_id}_normalized_downsampled.h5"
             )
-            global_path = os.path.join(self.global_dir,f"{vol_id}_normalized_downsampled.h5")
-            #t0 = time.time()
+            # t0 = time.time()
             with h5py.File(global_path, "r", swmr=True, libver="latest") as f:
 
                 image = f["image"][:]
-                confidence = f["confidence"][:]   
+                confidence = f["confidence"][:]
 
-                gVol = np.stack(
-                    [image, confidence],
-                    axis=0
-                )
-                #print("gVol load:", time.time() - t0)
+                gVol = np.stack([image, confidence], axis=0)
+                # print("gVol load:", time.time() - t0)
             # CONVERT TO TENSOR
             inp = torch.from_numpy(inp.astype(np.float32)).unsqueeze(0)
-            gt  = torch.from_numpy(gt.astype(np.float32)).unsqueeze(0)
+            gt = torch.from_numpy(gt.astype(np.float32)).unsqueeze(0)
             gVol = torch.from_numpy(gVol.astype(np.float32))
             return inp, gt, gVol
         elif self.mode == "dense_cord":
-            input_path = os.path.join(self.interp_dir, f"{vol_id}_normalized_sparse5_interpolated.h5")
-            inp = self._load_h5_patch(
-                input_path,
-                z, y, x,
-                dz, dy, dx
+            input_path = os.path.join(
+                self.interp_dir, f"{vol_id}_normalized_sparse5_interpolated.h5"
             )
+            inp = self._load_h5_patch(input_path, z, y, x, dz, dy, dx)
 
-            gt = self._load_h5_patch(
-                full_path,
-                z, y, x,
-                dz, dy, dx
-            )
+            gt = self._load_h5_patch(full_path, z, y, x, dz, dy, dx)
             # NORMALIZED COORDINATES
 
-            Z,Y,X = self.volume_shapes[vol_id]
+            Z, Y, X = self.volume_shapes[vol_id]
 
-            z0,y0,x0 = item["start_coord"]
+            z0, y0, x0 = item["start_coord"]
 
-            dz,dy,dx = item["patch_size"]
+            dz, dy, dx = item["patch_size"]
 
+            z_coord = torch.arange(z0, z0 + dz).float() / (Z - 1)
 
-            z_coord = torch.arange(
-                z0,
-                z0+dz
-            ).float() / (Z-1)
+            y_coord = torch.arange(y0, y0 + dy).float() / (Y - 1)
 
-            y_coord = torch.arange(
-                y0,
-                y0+dy
-            ).float() / (Y-1)
+            x_coord = torch.arange(x0, x0 + dx).float() / (X - 1)
 
-            x_coord = torch.arange(
-                x0,
-                x0+dx
-            ).float() / (X-1)
+            zz, yy, xx = torch.meshgrid(z_coord, y_coord, x_coord, indexing="ij")
 
-
-            zz,yy,xx = torch.meshgrid(
-                z_coord,
-                y_coord,
-                x_coord,
-                indexing="ij"
-            )
-
-
-            coord = torch.stack(
-                [
-                    zz,
-                    yy,
-                    xx
-                ],
-                dim=0
-            )
+            coord = torch.stack([zz, yy, xx], dim=0)
             # CONVERT TO TENSOR
             inp = torch.from_numpy(inp.astype(np.float32)).unsqueeze(0)
-            inp = torch.cat([inp,coord],dim=0)
-            gt  = torch.from_numpy(gt.astype(np.float32)).unsqueeze(0)
+            inp = torch.cat([inp, coord], dim=0)
+            gt = torch.from_numpy(gt.astype(np.float32)).unsqueeze(0)
             return inp, gt
         elif self.mode == "dense_global_cord":
-            input_path = os.path.join(self.interp_dir, f"{vol_id}_normalized_sparse5_interpolated.h5")
-            inp = self._load_h5_patch(
-                input_path,
-                z, y, x,
-                dz, dy, dx
+            input_path = os.path.join(
+                self.interp_dir, f"{vol_id}_normalized_sparse5_interpolated.h5"
             )
+            inp = self._load_h5_patch(input_path, z, y, x, dz, dy, dx)
 
-            gt = self._load_h5_patch(
-                full_path,
-                z, y, x,
-                dz, dy, dx
+            gt = self._load_h5_patch(full_path, z, y, x, dz, dy, dx)
+            global_path = os.path.join(
+                self.global_dir, f"{vol_id}_normalized_downsampled.h5"
             )
-            global_path = os.path.join(self.global_dir,f"{vol_id}_normalized_downsampled.h5")
-            #t0 = time.time()
+            # t0 = time.time()
             with h5py.File(global_path, "r", swmr=True, libver="latest") as f:
 
                 image = f["image"][:]
-                confidence = f["confidence"][:]   
+                confidence = f["confidence"][:]
 
-                gVol = np.stack(
-                    [image, confidence],
-                    axis=0
-                )
-                #print("gVol load:", time.time() - t0)
+                gVol = np.stack([image, confidence], axis=0)
+                # print("gVol load:", time.time() - t0)
             # NORMALIZED COORDINATES
 
-            Z,Y,X = self.volume_shapes[vol_id]
+            Z, Y, X = self.volume_shapes[vol_id]
 
-            z0,y0,x0 = item["start_coord"]
+            z0, y0, x0 = item["start_coord"]
 
-            dz,dy,dx = item["patch_size"]
+            dz, dy, dx = item["patch_size"]
 
+            z_coord = torch.arange(z0, z0 + dz).float() / (Z - 1)
 
-            z_coord = torch.arange(
-                z0,
-                z0+dz
-            ).float() / (Z-1)
+            y_coord = torch.arange(y0, y0 + dy).float() / (Y - 1)
 
-            y_coord = torch.arange(
-                y0,
-                y0+dy
-            ).float() / (Y-1)
+            x_coord = torch.arange(x0, x0 + dx).float() / (X - 1)
 
-            x_coord = torch.arange(
-                x0,
-                x0+dx
-            ).float() / (X-1)
+            zz, yy, xx = torch.meshgrid(z_coord, y_coord, x_coord, indexing="ij")
 
-
-            zz,yy,xx = torch.meshgrid(
-                z_coord,
-                y_coord,
-                x_coord,
-                indexing="ij"
-            )
-
-
-            coord = torch.stack(
-                [
-                    zz,
-                    yy,
-                    xx
-                ],
-                dim=0
-            )
+            coord = torch.stack([zz, yy, xx], dim=0)
             # CONVERT TO TENSOR
             inp = torch.from_numpy(inp.astype(np.float32)).unsqueeze(0)
-            inp = torch.cat([inp,coord],dim=0)
-            gt  = torch.from_numpy(gt.astype(np.float32)).unsqueeze(0)
+            inp = torch.cat([inp, coord], dim=0)
+            gt = torch.from_numpy(gt.astype(np.float32)).unsqueeze(0)
             gVol = torch.from_numpy(gVol.astype(np.float32))
             return inp, gt, gVol
         else:
             raise ValueError(f"Unknown mode: {self.mode}")
-
 
 
 # =========================================================
@@ -334,36 +256,36 @@ def load_and_process_data(
     num_workers=4,
     prefetch_factor=2,
     mode="dense",
-    total_training_steps=150000
+    total_training_steps=150000,
 ):
     """
     Returns train/val dataloaders.
     """
     train_full = os.path.join(data_root, "train/full")
     train_interp = os.path.join(data_root, "train/interpolated")
-    
-    #hardcode paths to external ssd for faster reading 
+
+    # hardcode paths to external ssd for faster reading
     train_full = "/media/rishabh/Extreme SSD/XU2024/train/full"
     train_interp = "/media/rishabh/Extreme SSD/XU2024/train/interpolated"
     if mode in ["dense_global", "dense_global_cord"]:
-        train_global="/media/rishabh/3886cc6f-c5b1-41b9-8e44-b22a71ef2d75/mousebrain_downsampled/train/downsampled_256"
+        train_global = "/media/rishabh/3886cc6f-c5b1-41b9-8e44-b22a71ef2d75/mousebrain_downsampled/train/downsampled_256"
     else:
-        train_global=None
+        train_global = None
 
-
-    train_meta_path = os.path.join(data_root, "train", "patch_coordinates_train_128.json")
+    train_meta_path = os.path.join(
+        data_root, "train", "patch_coordinates_train_128.json"
+    )
 
     with open(train_meta_path, "r") as f:
         train_meta = json.load(f)
 
-    #train_meta = train_meta[:10] #debugging only!!!!!!!! #debug
+    # train_meta = train_meta[:10] #debugging only!!!!!!!! #debug
     val_full = os.path.join(data_root, "val/full")
     val_interp = os.path.join(data_root, "val/interpolated")
     if mode in ["dense_global", "dense_global_cord"]:
         val_global = "/media/rishabh/3886cc6f-c5b1-41b9-8e44-b22a71ef2d75/mousebrain_downsampled/val/downsampled_256"
     else:
-        val_global=None
-
+        val_global = None
 
     val_meta_path = os.path.join(data_root, "val", "patch_coordinates_val_128.json")
 
@@ -375,7 +297,7 @@ def load_and_process_data(
         interp_dir=train_interp,
         global_dir=train_global,
         mode=mode,
-        val_subset_size=None
+        val_subset_size=None,
     )
 
     val_dataset = PatchDataset(
@@ -384,17 +306,16 @@ def load_and_process_data(
         interp_dir=val_interp,
         global_dir=val_global,
         mode=mode,
-        val_subset_size=1000
+        val_subset_size=1000,
     )
 
     print(f"[INFO] Mode: {mode}")
     print(f"[INFO] Train patches: {len(train_dataset)}")
     print(f"[INFO] Val patches:   {len(val_dataset)}")
     total_samples = total_training_steps * batch_size
-    
+
     train_sampler = IndependentHierarchicalSampler(
-        dataset=train_dataset,
-        total_samples=total_samples
+        dataset=train_dataset, total_samples=total_samples
     )
     train_loader = DataLoader(
         train_dataset,
@@ -404,7 +325,7 @@ def load_and_process_data(
         pin_memory=True,
         persistent_workers=True,
         prefetch_factor=prefetch_factor,
-        drop_last=True
+        drop_last=True,
     )
 
     val_loader = DataLoader(
@@ -414,7 +335,7 @@ def load_and_process_data(
         num_workers=num_workers,
         pin_memory=True,
         persistent_workers=True,
-        prefetch_factor=prefetch_factor
+        prefetch_factor=prefetch_factor,
     )
 
     return train_loader, val_loader, train_dataset, val_dataset

@@ -1,22 +1,20 @@
-
-
-
-import microsim.schema as ms
-from microsim.schema.space import ShapeScaleSpace
-from scipy.signal import fftconvolve
-import psfmodels as psfm
-import matplotlib.pyplot as plt
-from matplotlib.colors import PowerNorm
-import numpy as np
-import h5py
-import xarray as xr
-from microsim.schema.dimensions import Axis
-import napari
 import json
-from microsim.schema.space import ShapeScaleSpace, DownscaledSpace
+
+import h5py
+import matplotlib.pyplot as plt
+import microsim.schema as ms
+import napari
+import numpy as np
+import psfmodels as psfm
 import tifffile
+import xarray as xr
+from matplotlib.colors import PowerNorm
+from microsim.schema.dimensions import Axis
+from microsim.schema.space import DownscaledSpace, ShapeScaleSpace
 from scipy.ndimage import gaussian_filter
+from scipy.signal import fftconvolve
 from skimage.measure import block_reduce
+
 # ==========================================================
 # LOAD NORMALIZED VOLUME
 # ==========================================================
@@ -29,20 +27,9 @@ z_size = 64
 y_size = 500
 x_size = 500
 
-gt = channel_1[
-    0:0+z_size,
-    700:700+y_size,
-    1000:1000+x_size
-]
-comp=channel_1[
-    185:185+z_size,
-    700:700+y_size,
-    1000:1000+x_size
-]
-combined = np.concatenate([
-    gt.ravel(),
-    comp.ravel()
-])
+gt = channel_1[0 : 0 + z_size, 700 : 700 + y_size, 1000 : 1000 + x_size]
+comp = channel_1[185 : 185 + z_size, 700 : 700 + y_size, 1000 : 1000 + x_size]
+combined = np.concatenate([gt.ravel(), comp.ravel()])
 
 p_low = np.percentile(combined, 0.5)
 p_high = np.percentile(combined, 99.5)
@@ -64,8 +51,8 @@ print("Comparison range:", comp.min(), comp.max())
 print("GT shape:", gt.shape)
 print("range:", gt.min(), gt.max())
 
-voxel_xy = 3.45 # µm
-voxel_z  = 10     # µm
+voxel_xy = 3.45  # µm
+voxel_z = 10  # µm
 
 gt = gt.astype(np.float32)
 # 1. PSF von PSFmodels
@@ -146,17 +133,17 @@ Returns
     3-tuple of np.ndarrays:  ex_psf, em_psf, total_system_psf
 """
 water_lens = {
-    'ni0': 1.52, # immersion medium RI design value 1.52
-    'ni': 1.52,  # immersion medium RI experimental value 1.52
-    'ns': 1.35,  # specimen refractive index 1.35
-    'tg': 0, # microns, coverslip thickness 0
-    'tg0': 0 # microns, coverslip thickness design value 0 
+    "ni0": 1.52,  # immersion medium RI design value 1.52
+    "ni": 1.52,  # immersion medium RI experimental value 1.52
+    "ns": 1.35,  # specimen refractive index 1.35
+    "tg": 0,  # microns, coverslip thickness 0
+    "tg0": 0,  # microns, coverslip thickness design value 0
 }
 
-ex_lens = {**water_lens, 'NA': 0.1}#0.007
-em_lens = {**water_lens, 'NA': 0.15}#0.01
-ex_wvl = 0.561 #0.561
-em_wvl = 0.692 #0.692
+ex_lens = {**water_lens, "NA": 0.1}  # 0.007
+em_lens = {**water_lens, "NA": 0.15}  # 0.01
+ex_wvl = 0.561  # 0.561
+em_wvl = 0.692  # 0.692
 
 dxy = voxel_xy
 dz = voxel_z
@@ -173,25 +160,25 @@ z_offset = 0
 
 # The psf model to use
 # can be any of {'vectorial', 'scalar', or 'microscpsf'}
-func = 'vectorial'
+func = "vectorial"
 
 # the main function
-depths = np.linspace(185, 185+z_size, 24)
-#scattering factor that is new and added by me
+depths = np.linspace(185, 185 + z_size, 24)
+# scattering factor that is new and added by me
 scattering_factor = 0
 psfs = []
 
 # ----------------------------------------------------------
 # 1. DEFINE OVERSAMPLING PARAMETERS
 # ----------------------------------------------------------
-# The oversample factor defines how many fine sub-pixels 
+# The oversample factor defines how many fine sub-pixels
 # make up one real physical pixel along one axis.
 # Must be an odd number to keep the PSF centered perfectly.
-oversample_factor = 7 
+oversample_factor = 7
 
 # Calculate the fine resolution grid
 fine_dxy = voxel_xy / oversample_factor
-fine_dz  = voxel_z / oversample_factor
+fine_dz = voxel_z / oversample_factor
 
 # Scale up the grid dimensions correspondingly
 fine_nx = nx * oversample_factor
@@ -206,38 +193,38 @@ print(f"Fine grid voxel size: Z={fine_dz:.3f}, XY={fine_dxy:.3f}")
 psfs = []
 
 for depth in depths:
-    
+
     # Step A: Compute the PSF on the highly resolved optical grid
     # This captures all fine diffraction rings without aliasing
     ex_psf, em_psf, fine_psf_depth = psfm.tot_psf(
-        nx=fine_nx, 
-        nz=fine_nz, 
-        dxy=fine_dxy, 
-        dz=fine_dz, 
+        nx=fine_nx,
+        nz=fine_nz,
+        dxy=fine_dxy,
+        dz=fine_dz,
         pz=depth * voxel_z,
-        x_offset=x_offset, 
+        x_offset=x_offset,
         z_offset=z_offset,
-        ex_wvl=ex_wvl, 
+        ex_wvl=ex_wvl,
         em_wvl=em_wvl,
-        ex_params=ex_lens, 
+        ex_params=ex_lens,
         em_params=em_lens,
-        psf_func=func
+        psf_func=func,
     )
-    
+
     # Step B: Physical camera pixel integration (Binning)
     # We simulate the camera pixel area by summing up the fine sub-pixels
     # block_size represents the physical dimensions of one coarse camera pixel
     coarse_psf = block_reduce(
-        fine_psf_depth, 
-        block_size=(oversample_factor, oversample_factor, oversample_factor), 
-        func=np.sum
+        fine_psf_depth,
+        block_size=(oversample_factor, oversample_factor, oversample_factor),
+        func=np.sum,
     )
-    
+
     # Step C: Normalize the PSF to ensure energy conservation
-    # The sum of all values in the PSF must be 1 so it doesn't artificially 
+    # The sum of all values in the PSF must be 1 so it doesn't artificially
     # brighten or darken the image during convolution.
     coarse_psf = coarse_psf / coarse_psf.sum()
-    
+
     psfs.append(coarse_psf)
 
 
@@ -249,10 +236,10 @@ print("Starte tiefenabhängige Faltung (dies kann einige Minuten dauern)...")
 print(len(psfs))
 for z in range(z_max):
     # 1. Passende 3D-PSF für die aktuelle Tiefe z finden
-    idx = np.argmin(np.abs((depths-185) - z))
+    idx = np.argmin(np.abs((depths - 185) - z))
     print(idx)
     psf_3d = psfs[idx]
-    
+
     pz = psf_3d.shape[0]
     half_pz = pz // 2
 
@@ -262,18 +249,14 @@ for z in range(z_max):
         # Ziel-Schicht im Ausgabe-Volumen berechnen
         # (dz_psf - half_pz) zentriert die PSF auf die aktuelle Schicht z
         out_z = z + (dz_psf - half_pz)
-        
+
         # Nur aufaddieren, wenn wir uns innerhalb der Volumengrenzen befinden
         if 0 <= out_z < z_max:
             # 2D-Faltung der Objekt-Schicht mit der aktuellen PSF-Schicht
-            blur_contribution = fftconvolve(
-                gt[z],
-                psf_3d[dz_psf],
-                mode="same"
-            )
+            blur_contribution = fftconvolve(gt[z], psf_3d[dz_psf], mode="same")
             # Je tiefer die Schicht (out_z), desto stärker der Blur
             sigma = out_z * scattering_factor
-            
+
             if sigma > 0:
                 blur_contribution = gaussian_filter(blur_contribution, sigma=sigma)
             # Auf die Zielschicht akkumulieren
@@ -284,11 +267,8 @@ for z in range(z_max):
         print(f"Schicht {z+1}/{z_max} verarbeitet...")
 
 print("Faltung abgeschlossen.")
-#help dont know what the hell
-truth_space = ShapeScaleSpace(
-    shape=gt.shape,
-    scale=(voxel_z,voxel_xy,voxel_xy)
-)
+# help dont know what the hell
+truth_space = ShapeScaleSpace(shape=gt.shape, scale=(voxel_z, voxel_xy, voxel_xy))
 optical = xr.DataArray(
     optical[np.newaxis],
     dims=[Axis.C, Axis.Z, Axis.Y, Axis.X],
@@ -300,29 +280,20 @@ optical.attrs["space"] = truth_space
 # 3. LSFM voxel anisotropy
 print("respacing")
 space = ShapeScaleSpace(
-    shape=(z_size,y_size,x_size),
-    scale=(voxel_z,voxel_xy,voxel_xy)
+    shape=(z_size, y_size, x_size), scale=(voxel_z, voxel_xy, voxel_xy)
 )
 
 sampled = space.rescale(optical)
 
-sampled = sampled / sampled.max() #renormalized 
+sampled = sampled / sampled.max()  # renormalized
 
 
 # 4. Camera
 print("camera")
-camera = ms.CameraCCD(
-    read_noise=3.0,
-    dark_current=0.1
-)
+camera = ms.CameraCCD(read_noise=3.0, dark_current=0.1)
 
-measurement = camera.render(
-    sampled*5000,
-    exposure_ms=100
-)
-degraded = np.asarray(
-    measurement.squeeze()
-)
+measurement = camera.render(sampled * 5000, exposure_ms=100)
+degraded = np.asarray(measurement.squeeze())
 print(
     "degraded:",
     degraded.shape,
@@ -344,46 +315,35 @@ stages = [
     ("Optical Blur", optical_stage),
     ("Anisotropic Sampling", sampled_stage),
     ("Camera Noise", camera_stage),
-    ("Comparison", comp)
+    ("Comparison", comp),
 ]
-fig, axes = plt.subplots(2, 5, figsize=(18,8))
+fig, axes = plt.subplots(2, 5, figsize=(18, 8))
 
 for name, vol in stages:
-    print(
-        name,
-        vol.shape,
-        vol.dtype,
-        vol.min(),
-        vol.max()
-    )
+    print(name, vol.shape, vol.dtype, vol.min(), vol.max())
 
 for col, (title, vol) in enumerate(stages):
 
-    z = vol.shape[0] -1
+    z = vol.shape[0] - 1
     y = vol.shape[1] // 2
 
     axes[0, col].imshow(
-    vol[z],
-    cmap="gray",
-)
+        vol[z],
+        cmap="gray",
+    )
     axes[0, col].set_title(title)
     axes[0, col].axis("off")
 
     axes[1, col].imshow(
         vol[:, y, :],
         cmap="gray",
-        extent=[
-            0,
-            vol.shape[2]*voxel_xy,
-            vol.shape[0]*voxel_z,
-            0
-        ],
+        extent=[0, vol.shape[2] * voxel_xy, vol.shape[0] * voxel_z, 0],
         aspect="equal",
     )
     axes[1, col].axis("off")
 
-axes[0,0].set_ylabel("XY")
-axes[1,0].set_ylabel("XZ")
+axes[0, 0].set_ylabel("XY")
+axes[1, 0].set_ylabel("XZ")
 
 plt.tight_layout()
 plt.show()
@@ -391,17 +351,9 @@ plt.show()
 
 viewer = napari.Viewer()
 
-viewer.add_image(
-    gt,
-    name="Normalized GT",
-    colormap="gray"
-)
+viewer.add_image(gt, name="Normalized GT", colormap="gray")
 
 
-viewer.add_image(
-    degraded,
-    name="Microsim degradation",
-    colormap="gray"
-)
+viewer.add_image(degraded, name="Microsim degradation", colormap="gray")
 
 napari.run()
