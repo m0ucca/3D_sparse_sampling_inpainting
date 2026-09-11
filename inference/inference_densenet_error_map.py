@@ -1,3 +1,33 @@
+"""
+DenseNet inference, error-map generation, and 3D visualization for H&E volumes.
+
+Main stages:
+1. Load the interpolated input and ground-truth volumes.
+2. Load the local and global DenseNet models.
+3. Load the downsampled global volume and patch metadata.
+4. Reconstruct local and global predictions from overlapping patches.
+5. Calculate normalized error maps for interpolation and both models.
+6. Visualize the ground truth, interpolation, predictions, and errors in Napari.
+
+Input:
+    HDF5 input, ground-truth, and downsampled global volumes, model
+    checkpoints, and patch-coordinate metadata.
+
+Output:
+    Interactive Napari visualization of the input, predictions, and
+    normalized error maps.
+
+Usage:
+    python inference_densenet_error_map.py
+
+    Optional arguments:
+        --model_path_local <PATH_TO_LOCAL_CHECKPOINT>
+        --model_path_global <PATH_TO_GLOBAL_CHECKPOINT>
+        --volume <PATH_TO_INPUT_VOLUME>
+        --coords_path <PATH_TO_COORDINATES>
+        --index <PATCH_INDEX>
+"""
+
 import argparse
 import json
 import os
@@ -24,7 +54,7 @@ model_config = {
     "num_dense_blocks": 5,
     "num_layers_per_block": 5,
     "number_of_channels": 10,
-    "channels": "HE",  # supports H, E, HE
+    "channels": "HE",  # Supports H, E, and HE.
     "n_heads": 4,
 }
 
@@ -33,6 +63,16 @@ model_config = {
 # GAUSSIAN WEIGHTS (for overlap fusion)
 # =========================================================
 def gaussian_1d(length, sigma=None):
+    """
+    Create a one-dimensional Gaussian weighting window.
+
+    Args:
+        length: Number of elements in the weighting window.
+        sigma: Standard deviation of the Gaussian. If None, length / 6 is used.
+
+    Returns:
+        One-dimensional Gaussian weighting array.
+    """
     if sigma is None:
         sigma = length / 6
 
@@ -43,6 +83,17 @@ def gaussian_1d(length, sigma=None):
 
 
 def gaussian_3d(dz, dy, dx):
+    """
+    Create a separable three-dimensional Gaussian weighting volume.
+
+    Args:
+        dz: Patch size along the Z-axis.
+        dy: Patch size along the Y-axis.
+        dx: Patch size along the X-axis.
+
+    Returns:
+        Three-dimensional Gaussian weighting array.
+    """
     gz = gaussian_1d(dz)
     gy = gaussian_1d(dy)
     gx = gaussian_1d(dx)
@@ -57,7 +108,15 @@ def gaussian_3d(dz, dy, dx):
 # =========================================================
 def run_model(model, patch, g_vol):
     """
-    Runs inference for a single patch.
+    Run inference for a single input patch.
+
+    Args:
+        model: DenseNet model used for inference.
+        patch: Input patch as a NumPy array.
+        g_vol: Global volume tensor for the global model, or None for the local model.
+
+    Returns:
+        Model prediction as a NumPy array.
     """
     if g_vol is None:
         patch = torch.from_numpy(patch).unsqueeze(0).to(device)
@@ -78,6 +137,13 @@ def run_model(model, patch, g_vol):
 # MAIN
 # =========================================================
 def main():
+    """
+    Load volumes and models, reconstruct the input volume, calculate
+    error maps, and visualize the results in Napari.
+
+    Returns:
+        None.
+    """
 
     parser = argparse.ArgumentParser()
 
@@ -134,7 +200,7 @@ def main():
 
     with h5py.File(full_path, "r") as f_gt:
         if model_config["channels"] == "H":
-            gt = f_gt["H"][:]  # shape: (Z, Y, X)
+            gt = f_gt["H"][:]  # Shape: (Z, Y, X).
 
         elif model_config["channels"] == "E":
             gt = f_gt["E"][:]
@@ -142,7 +208,7 @@ def main():
         elif model_config["channels"] == "HE":
             gt_h = f_gt["H"][:]
             gt_e = f_gt["E"][:]
-            gt = np.stack([gt_h, gt_e], axis=0)  # (2, Z, Y, X)
+            gt = np.stack([gt_h, gt_e], axis=0)  # Shape: (2, Z, Y, X).
 
         else:
             raise ValueError("Invalid channels config")
@@ -168,6 +234,7 @@ def main():
     with open(args.coords_path, "r") as f:
         meta = json.load(f)
 
+    # Keep only patches belonging to the selected volume.
     meta = [m for m in meta if m["volume_id"] == volume_id]
 
     if len(meta) == 0:
@@ -194,6 +261,7 @@ def main():
         n_heads=model_config["n_heads"],
     ).to(device)
 
+    # Load the EMA weights used for inference.
     ckpt_global = torch.load(args.model_path_global, map_location=device)
     model_global.load_state_dict(ckpt_global["ema_model"])
     model_global.eval()
@@ -252,6 +320,7 @@ def main():
 
     dz, dy, dx = meta[0]["patch_size"]
 
+    # Generate Gaussian weights for smooth fusion of overlapping patches.
     w = gaussian_3d(dz, dy, dx)
 
     if out_ch > 1:
@@ -264,10 +333,14 @@ def main():
         z, y, x = item["start_coord"]
         dz, dy, dx = item["patch_size"]
 
+        # Extract the current patch from the interpolated input volume.
         patch = interp[:, z : z + dz, y : y + dy, x : x + dx]
+
+        # Run both the local and global models on the same input patch.
         pred_local = run_model(model_local, patch, None)
         pred_global = run_model(model_global, patch, g_vol)
 
+        # Accumulate predictions and Gaussian weights for overlap fusion.
         recon_global[:, z : z + dz, y : y + dy, x : x + dx] += pred_global * w_exp
         recon_local[:, z : z + dz, y : y + dy, x : x + dx] += pred_local * w_exp
 
@@ -282,10 +355,13 @@ def main():
     # =====================================================
     # ERROR MAP
     # =====================================================
+
+    # Calculate absolute errors for interpolation and both model predictions.
     error_interpol = np.abs(gt - interp)
     error_local = np.abs(gt - recon_local)
     error_global = np.abs(gt - recon_global)
 
+    # Use one common maximum so all error maps have the same scale.
     global_max = (
         max(error_interpol.max(), error_local.max(), error_global.max()) + 1e-8
     )  # all equally scaled for comparison
@@ -306,6 +382,7 @@ def main():
 
     # HE
     if model_config["channels"] == "HE":
+        # Ground-truth H and E channels.
         viewer.add_image(
             gt[0],
             name="GT H",
@@ -584,4 +661,5 @@ def main():
 if __name__ == "__main__":
     main()
 
+# Example commands:
 # python inference_densenet_error_map.py

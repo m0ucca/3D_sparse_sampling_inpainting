@@ -1,3 +1,25 @@
+#!/usr/bin/env python3
+"""
+CPU inference and Napari visualization for local and global DenseNet models.
+
+Main stages:
+1. Load ground truth, interpolation, and global volumes.
+2. Select patches within a central Z-range.
+3. Run local and global model inference.
+4. Fuse overlapping predictions using Gaussian weights.
+5. Visualize the results in Napari.
+
+Input:
+    HDF5 volumes, model checkpoints, and patch-coordinate JSON metadata.
+
+Output:
+    Interactive Napari visualization of ground truth, interpolation,
+    local predictions, and global predictions.
+
+Usage:
+    python cpu_inference.py
+"""
+
 import argparse
 import json
 import os
@@ -16,7 +38,7 @@ from tqdm import tqdm
 from src.model_densenet import DenseNet, DenseNet_with_global
 
 # =========================================================
-# CONFIG (Nur CPU)
+# CONFIGURATION (CPU only)
 # =========================================================
 device = torch.device("cpu")
 
@@ -33,6 +55,16 @@ model_config = {
 # GAUSSIAN WEIGHTS (for overlap fusion)
 # =========================================================
 def gaussian_1d(length, sigma=None):
+    """
+    Generate a one-dimensional Gaussian weighting function.
+
+    Args:
+        length: Number of elements in the weighting function.
+        sigma: Standard deviation of the Gaussian. If None, length / 6 is used.
+
+    Returns:
+        A one-dimensional NumPy array containing Gaussian weights.
+    """
     if sigma is None:
         sigma = length / 6
 
@@ -43,6 +75,17 @@ def gaussian_1d(length, sigma=None):
 
 
 def gaussian_3d(dz, dy, dx):
+    """
+    Generate a separable three-dimensional Gaussian weighting volume.
+
+    Args:
+        dz: Size of the Z dimension.
+        dy: Size of the Y dimension.
+        dx: Size of the X dimension.
+
+    Returns:
+        A three-dimensional NumPy array of Gaussian weights.
+    """
     gz = gaussian_1d(dz)
     gy = gaussian_1d(dy)
     gx = gaussian_1d(dx)
@@ -57,7 +100,15 @@ def gaussian_3d(dz, dy, dx):
 # =========================================================
 def run_model(model, patch, g_vol):
     """
-    Runs inference for a single patch on CPU.
+    Run inference for a single patch on the CPU.
+
+    Args:
+        model: DenseNet model used for prediction.
+        patch: Input image patch as a NumPy array.
+        g_vol: Global volume tensor, or None for the local model.
+
+    Returns:
+        Model prediction as a NumPy array.
     """
     patch = torch.from_numpy(patch).unsqueeze(0).to(device)
 
@@ -74,6 +125,16 @@ def run_model(model, patch, g_vol):
 # MAIN
 # =========================================================
 def main():
+    """
+    Load the required data and models, reconstruct selected patches,
+    and visualize the results in Napari.
+
+    Args:
+        None.
+
+    Returns:
+        None.
+    """
 
     parser = argparse.ArgumentParser()
 
@@ -128,7 +189,7 @@ def main():
     # =====================================================
     # CALCULATE Z RANGE & FILTER METADATA
     # =====================================================
-    # Bestimme Gesamttiefe Z aus der GT-Datei
+    # Determine the total Z-depth from the ground-truth volume.
     with h5py.File(full_path, "r") as f_gt:
         key = "H" if "H" in f_gt else list(f_gt.keys())[0]
         z_total = f_gt[key].shape[0]
@@ -141,7 +202,7 @@ def main():
         f"Z-Total: {z_total} | Target Z-Range: [{z_start_target}:{z_end_target}] (Center: {center_z})"
     )
 
-    # Metadata laden und nur Patches behalten, die den Zielbereich überlappen
+    # Load metadata and keep only patches belonging to the selected volume.
     with open(args.coords_path, "r") as f:
         meta = json.load(f)
 
@@ -150,6 +211,7 @@ def main():
     if len(meta) == 0:
         raise ValueError(f"No patches found for volume {volume_id}")
 
+    # Keep only patches that overlap with the target Z-range.
     meta = [
         m
         for m in meta
@@ -162,14 +224,14 @@ def main():
             f"No patches overlap with Z range [{z_start_target}:{z_end_target}]"
         )
 
-    # Berechne den tatsächlich benötigten Z-Ladebereich für die Interp-Patches (inkl. Overlap)
+    # Calculate the required Z-loading range including patch overlap.
     z_min_load = min(m["start_coord"][0] for m in meta)
     z_max_load = max(m["start_coord"][0] + m["patch_size"][0] for m in meta)
 
     print(f"Loading Z slice window for Patches: [{z_min_load}:{z_max_load}]")
 
     # =====================================================
-    # LOAD GROUND TRUTH (Nur Ziel-Bereich)
+    # LOAD GROUND TRUTH (Target range only)
     # =====================================================
     print(f"Loading GT volume Z-slice range [{z_start_target}:{z_end_target}]...")
 
@@ -192,7 +254,7 @@ def main():
     print(f"GT shape: {gt.shape}")
 
     # =====================================================
-    # LOAD INTERPOLATION (Benötigter Patch-Bereich)
+    # LOAD INTERPOLATION (Required patch range)
     # =====================================================
     print(f"Loading Interpolation volume Z-slice range [{z_min_load}:{z_max_load}]...")
 
@@ -295,7 +357,7 @@ def main():
         z, y, x = item["start_coord"]
         dz, dy, dx = item["patch_size"]
 
-        # Relativer Z-Index bezüglich des geladenen Fensters (z_min_load)
+        # Relative Z-index within the loaded window.
         local_z = z - z_min_load
 
         patch = interp[:, local_z : local_z + dz, y : y + dy, x : x + dx]
@@ -320,7 +382,7 @@ def main():
     recon_global = recon_global / (weight_global + 1e-8)
     recon_local = recon_local / (weight_local + 1e-8)
 
-    # Relatives Zurechtschneiden auf den genauen Zielbereich [z_start_target : z_end_target]
+    # Crop to the exact target Z-range [z_start_target : z_end_target].
     rel_start = z_start_target - z_min_load
     rel_end = z_end_target - z_min_load
 

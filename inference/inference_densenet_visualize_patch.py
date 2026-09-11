@@ -1,3 +1,32 @@
+"""
+Single-patch DenseNet inference and 3D visualization for H&E volumes.
+
+Main stages:
+1. Load patch metadata and select one 3D patch.
+2. Load the corresponding ground-truth and interpolated patches.
+3. Load the local or global DenseNet model.
+4. Load the downsampled global volume when global inference is enabled.
+5. Run inference on the selected patch.
+6. Visualize the ground truth, interpolation, and prediction in Napari.
+
+Input:
+    HDF5 input and ground-truth volumes, a model checkpoint, patch-coordinate
+    metadata, and optionally a downsampled global volume.
+
+Output:
+    Interactive Napari visualization of the selected patch.
+
+Usage:
+    python inference_densenet_visualize_patch.py
+
+    Optional arguments:
+        --model_path <PATH_TO_MODEL>
+        --volume <PATH_TO_INPUT_VOLUME>
+        --coords_path <PATH_TO_COORDINATES>
+        --index <PATCH_INDEX>
+        --with_global
+"""
+
 import argparse
 import json
 import re
@@ -22,7 +51,7 @@ model_config = {
     "num_dense_blocks": 5,
     "num_layers_per_block": 5,
     "number_of_channels": 10,
-    "channels": "HE",  # supports H, E, HE
+    "channels": "HE",  # Supports H, E, and HE.
     "n_heads": 4,
 }
 
@@ -32,8 +61,16 @@ model_config = {
 # =========================================================
 def load_patch(f, z, y, x, dz, dy, dx, channels):
     """
-    Extracts a 3D patch from H5 volume.
-    Always returns shape: (Channels, Depth, Height, Width)
+    Extract a 3D patch from an HDF5 volume.
+
+    Args:
+        f: Open HDF5 file containing the volume.
+        z, y, x: Starting Z, Y, and X coordinates.
+        dz, dy, dx: Patch size along Z, Y, and X.
+        channels: Channel configuration ("H", "E", or "HE").
+
+    Returns:
+        Patch with shape (Channels, Depth, Height, Width).
     """
     if channels == "H":
         patch = f["H"][z : z + dz, y : y + dy, x : x + dx].astype(np.float32)
@@ -51,7 +88,17 @@ def load_patch(f, z, y, x, dz, dy, dx, channels):
 # MODEL INFERENCE
 # =========================================================
 def run_model(model, patch, g_vol):
-    """Runs forward pass for a single patch."""
+    """
+    Run a forward pass for a single input patch.
+
+    Args:
+        model: DenseNet model used for inference.
+        patch: Input patch with shape (C, D, H, W).
+        g_vol: Global volume tensor for the global model, or None for the local model.
+
+    Returns:
+        Model prediction as a NumPy array with shape (C, D, H, W).
+    """
     # patch shape: (C, D, H, W) -> unsqueeze(0) makes it (1, C, D, H, W)
     if g_vol is None:
         patch = torch.from_numpy(patch).unsqueeze(0).to(device)
@@ -72,6 +119,13 @@ def run_model(model, patch, g_vol):
 # MAIN PIPELINE
 # =========================================================
 def main():
+    """
+    Load a selected patch, run DenseNet inference, and visualize the
+    ground truth, interpolation, and prediction in Napari.
+
+    Returns:
+        None.
+    """
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "--model_path",
@@ -88,7 +142,7 @@ def main():
     parser.add_argument("--index", type=int, default=400)
     parser.add_argument(
         "--with_global", action="store_true"
-    )  # without this argument it is inference without globall information
+    )  # Without this argument, inference is performed without global information.
     args = parser.parse_args()
 
     print(f"Device: {device}")
@@ -116,6 +170,7 @@ def main():
     with open(args.coords_path, "r") as f:
         meta = json.load(f)
 
+    # Keep only patches belonging to the selected volume.
     meta = [m for m in meta if m["volume_id"] == volume_id]
 
     if len(meta) == 0:
@@ -182,12 +237,13 @@ def main():
         ).to(device)
         print("Model: DenseNet")
 
+    # Load the EMA weights used for inference.
     ckpt = torch.load(args.model_path, map_location=device)
     model.load_state_dict(ckpt["ema_model"])
     model.eval()
 
     # =====================================================
-    # LOAD DOWNSAMPLED GLOBAEL VOLUME
+    # LOAD DOWNSAMPLED GLOBAL VOLUME
     # =====================================================
     if args.with_global:
         with h5py.File(global_path, "r", swmr=True, libver="latest") as f:
@@ -358,5 +414,6 @@ def main():
 if __name__ == "__main__":
     main()
 
+# Example commands:
 # python inference_densenet_visualize_patch.py
 # python inference_densenet_visualize_patch.py --with_global --model_path "/home/rishabh/Desktop/3D_sparse_sampling_inpainting/densenet_with_global_exps_new/best_model.pth"

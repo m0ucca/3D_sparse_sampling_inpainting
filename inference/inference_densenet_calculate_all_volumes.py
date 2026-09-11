@@ -1,3 +1,28 @@
+"""
+Multi-GPU DenseNet and DenseNet+Global inference and evaluation for 3D H&E volumes.
+
+Main stages:
+1. Load local, global, and interpolation input volumes.
+2. Add optional normalized spatial coordinate channels.
+3. Run local and global DenseNet inference on overlapping patches.
+4. Reconstruct volumes using Gaussian-weighted patch blending.
+5. Calculate PSNR, SSIM, and HFEN metrics.
+6. Save per-volume results and summary statistics.
+
+Input:
+    HDF5 volumes, local and global DenseNet checkpoints, and patch
+    coordinate metadata.
+
+Output:
+    Per-model CSV/Parquet results and a JSON summary of evaluation metrics.
+
+Usage:
+    python inference_densenet_calculate_all_volumes.py
+    python inference_densenet_calculate_all_volumes.py --with_cord \
+        --model_path_local "/path/to/local_checkpoint.pth" \
+        --model_path_global "/path/to/global_checkpoint.pth"
+"""
+
 import argparse
 import json
 import os
@@ -22,23 +47,32 @@ from src.model_densenet import (DenseNet, DenseNet_Cord, DenseNet_with_global,
                                 DenseNet_with_global_cord)
 
 # =========================================================
-# CONFIG
+# CONFIGURATION
 # =========================================================
 
 model_config = {
     "num_dense_blocks": 5,
     "num_layers_per_block": 5,
     "number_of_channels": 10,
-    "channels": "HE",  # supports H, E, HE
+    "channels": "HE",  # Supports H, E, or HE channels.
     "n_heads": 4,
 }
 
 
 # =========================================================
-# GAUSSIAN WEIGHTS (for patch blending)
+# GAUSSIAN WEIGHTS
 # =========================================================
 def gaussian_1d(length, sigma=None):
-    """Creates a 1D Gaussian window for smooth blending."""
+    """
+    Create a 1D Gaussian window for smooth patch blending.
+
+    Input:
+        length: Length of the Gaussian window.
+        sigma: Gaussian standard deviation. If None, length / 6 is used.
+
+    Output:
+        1D NumPy array containing the Gaussian weights.
+    """
     if sigma is None:
         sigma = length / 6
 
@@ -49,7 +83,17 @@ def gaussian_1d(length, sigma=None):
 
 
 def gaussian_3d(dz, dy, dx):
-    """Creates a 3D Gaussian weight volume."""
+    """
+    Create a 3D Gaussian weight volume for patch blending.
+
+    Input:
+        dz: Patch size along the z-axis.
+        dy: Patch size along the y-axis.
+        dx: Patch size along the x-axis.
+
+    Output:
+        3D float32 NumPy array containing Gaussian weights.
+    """
     gz = gaussian_1d(dz)
     gy = gaussian_1d(dy)
     gx = gaussian_1d(dx)
@@ -60,26 +104,36 @@ def gaussian_3d(dz, dy, dx):
 
 
 # =========================================================
-# ADD COORDINATES
+# ADD COORDINATE CHANNELS
 # =========================================================
 def add_coordinate_channels(patch, start_coord, volume_shape):
     """
-    patch: (C,D,H,W)
-    """
+    Add normalized spatial coordinate channels to an input patch.
 
+    Input:
+        patch: Input patch with shape (C, D, H, W).
+        start_coord: Global starting coordinate (z, y, x) of the patch.
+        volume_shape: Full volume dimensions (Z, Y, X).
+
+    Output:
+        Patch with three additional normalized coordinate channels.
+    """
     z0, y0, x0 = start_coord
     Z, Y, X = volume_shape
 
     dz, dy, dx = patch.shape[1:]
 
+    # Generate normalized coordinates in the global volume coordinate system.
     z_coord = torch.arange(z0, z0 + dz).float() / (Z - 1)
     y_coord = torch.arange(y0, y0 + dy).float() / (Y - 1)
     x_coord = torch.arange(x0, x0 + dx).float() / (X - 1)
 
+    # Create a coordinate grid matching the spatial dimensions of the patch.
     zz, yy, xx = torch.meshgrid(z_coord, y_coord, x_coord, indexing="ij")
 
     coord = torch.stack([zz, yy, xx], dim=0).numpy().astype(np.float32)
 
+    # Append z, y, and x coordinates as additional input channels.
     return np.concatenate([patch, coord], axis=0)
 
 
@@ -88,8 +142,18 @@ def add_coordinate_channels(patch, start_coord, volume_shape):
 # =========================================================
 def run_model(model, patch, g_vol, device):
     """
-    Runs inference for a single patch.
+    Run inference for a single input patch.
+
+    Input:
+        model: DenseNet model used for inference.
+        patch: Input patch as a NumPy array.
+        g_vol: Optional global volume tensor for the global model.
+        device: CUDA device used for inference.
+
+    Output:
+        Predicted patch as a NumPy array.
     """
+    # Convert the patch to a batched tensor and move it to the target GPU.
     if g_vol is None:
         patch = torch.from_numpy(patch).unsqueeze(0).to(device)
 
@@ -109,7 +173,18 @@ def run_model(model, patch, g_vol, device):
 # METRICS
 # =========================================================
 def psnr(gt, pred, max_val=None):
-    """Peak Signal-to-Noise Ratio."""
+    """
+    Calculate the Peak Signal-to-Noise Ratio.
+
+    Input:
+        gt: Ground-truth volume.
+        pred: Predicted volume.
+        max_val: Maximum value used for PSNR calculation. If None,
+            the maximum ground-truth value is used.
+
+    Output:
+        PSNR value.
+    """
     mse = np.mean((gt - pred) ** 2)
     if max_val is None:
         max_val = gt.max()
@@ -117,7 +192,16 @@ def psnr(gt, pred, max_val=None):
 
 
 def ssim_3d(gt, pred):
-    """Computes SSIM slice-wise along Z-axis."""
+    """
+    Calculate slice-wise SSIM along the z-axis.
+
+    Input:
+        gt: Ground-truth 3D volume.
+        pred: Predicted 3D volume.
+
+    Output:
+        Mean SSIM across all z-slices.
+    """
     scores = []
 
     for z in range(gt.shape[0]):
@@ -130,7 +214,17 @@ def ssim_3d(gt, pred):
 
 
 def hfen_3d(gt, pred, sigma=1.5):
-    """High Frequency Error Norm using Laplacian of Gaussian."""
+    """
+    Calculate the High Frequency Error Norm using a Laplacian of Gaussian.
+
+    Input:
+        gt: Ground-truth 3D volume.
+        pred: Predicted 3D volume.
+        sigma: Standard deviation of the Gaussian filter.
+
+    Output:
+        Normalized HFEN value.
+    """
     gt_log = gaussian_laplace(gt, sigma=sigma)
     pr_log = gaussian_laplace(pred, sigma=sigma)
 
@@ -138,9 +232,23 @@ def hfen_3d(gt, pred, sigma=1.5):
 
 
 # =====================================================
-# PROCCESING FOR EACH VOLUME
+# PROCESSING FOR EACH VOLUME
 # =====================================================
 def process_volume(volume_path, model_local, model_global, args, meta, device):
+    """
+    Run local and global inference and evaluate one volume.
+
+    Input:
+        volume_path: Path to the interpolated input volume.
+        model_local: Local DenseNet model.
+        model_global: Global DenseNet model.
+        args: Parsed command-line arguments.
+        meta: Patch coordinate metadata.
+        device: CUDA device used for inference.
+
+    Output:
+        Dictionary containing local, global, and optional interpolation metrics.
+    """
 
     # =====================================================
     # IDENTIFY VOLUME ID
@@ -160,6 +268,7 @@ def process_volume(volume_path, model_local, model_global, args, meta, device):
     # =====================================================
     # LOAD GROUND TRUTH
     # =====================================================
+    # Load the H, E, or both channels from the full-resolution volume.
     with h5py.File(full_path, "r") as f_gt:
         if model_config["channels"] == "H":
             gt = f_gt["H"][:]
@@ -174,6 +283,7 @@ def process_volume(volume_path, model_local, model_global, args, meta, device):
     # =====================================================
     # LOAD INTERPOLATION
     # =====================================================
+    # Load the interpolated input volume used as the local model input.
     with h5py.File(interp_path, "r") as f_interp:
         if model_config["channels"] == "H":
             interp = f_interp["H"][:].astype(np.float32)
@@ -188,6 +298,7 @@ def process_volume(volume_path, model_local, model_global, args, meta, device):
     # LOAD PATCH METADATA
     # =====================================================
 
+    # Select only the patch coordinates belonging to the current volume.
     volume_meta = [m for m in meta if m["volume_id"] == volume_id]
 
     if len(volume_meta) == 0:
@@ -196,6 +307,7 @@ def process_volume(volume_path, model_local, model_global, args, meta, device):
     # =====================================================
     # LOAD DOWNSAMPLED GLOBAL VOLUME
     # =====================================================
+    # Load the low-resolution global context and its confidence channel.
     with h5py.File(global_path, "r", swmr=True, libver="latest") as f:
 
         if model_config["channels"] == "H":
@@ -216,11 +328,14 @@ def process_volume(volume_path, model_local, model_global, args, meta, device):
             confidence = f["confidence"][:]
 
             g_vol = np.stack([h, e, confidence], axis=0)
+
+        # Add the batch dimension and move the global volume to the GPU.
         g_vol = torch.from_numpy(g_vol.astype(np.float32)).unsqueeze(0).to(device)
 
     # =====================================================
-    # VOLUME SIZE
+    # DETERMINE VOLUME SIZE
     # =====================================================
+    # Determine the reconstruction dimensions from the patch metadata.
     max_x = max(m["start_coord"][2] + m["patch_size"][2] for m in volume_meta)
     max_y = max(m["start_coord"][1] + m["patch_size"][1] for m in volume_meta)
     max_z = max(m["start_coord"][0] + m["patch_size"][0] for m in volume_meta)
@@ -228,16 +343,18 @@ def process_volume(volume_path, model_local, model_global, args, meta, device):
     out_ch = 2 if model_config["channels"] == "HE" else 1
 
     # =====================================================
-    # ALLOCATE OUTPUT
+    # ALLOCATE OUTPUT ARRAYS
     # =====================================================
+    # Store accumulated predictions and Gaussian weights for both models.
     recon_global = np.zeros((out_ch, max_z, max_y, max_x), dtype=np.float32)
     weight_global = np.zeros((1, max_z, max_y, max_x), dtype=np.float32)
     recon_local = np.zeros((out_ch, max_z, max_y, max_x), dtype=np.float32)
     weight_local = np.zeros((1, max_z, max_y, max_x), dtype=np.float32)
 
     # =====================================================
-    # GAUSSIAN WINDOW
+    # CREATE GAUSSIAN BLENDING WINDOW
     # =====================================================
+    # Use the same Gaussian weighting for all overlapping patches.
     dz, dy, dx = volume_meta[0]["patch_size"]
     w = gaussian_3d(dz, dy, dx)
 
@@ -247,7 +364,7 @@ def process_volume(volume_path, model_local, model_global, args, meta, device):
         w_exp = w[None, ...]
 
     # =====================================================
-    # RECONSTRUCTION LOOP
+    # RECONSTRUCT VOLUMES FROM PATCHES
     # =====================================================
     tqdm.write("Running patch inference...")
     for item in tqdm(
@@ -261,12 +378,19 @@ def process_volume(volume_path, model_local, model_global, args, meta, device):
         z, y, x = item["start_coord"]
         dz, dy, dx = item["patch_size"]
 
+        # Extract the current patch from the interpolated input volume.
         patch = interp[:, z : z + dz, y : y + dy, x : x + dx]
+
+        # Optionally provide normalized global spatial coordinates to both models.
         if args.with_cord:
             patch = add_coordinate_channels(patch, (z, y, x), (Z, Y, X))
+
+        # Run local inference without global context and global inference with
+        # the downsampled global volume.
         pred_local = run_model(model_local, patch, None, device)
         pred_global = run_model(model_global, patch, g_vol, device)
 
+        # Accumulate overlapping predictions using Gaussian blending weights.
         recon_global[:, z : z + dz, y : y + dy, x : x + dx] += pred_global * w_exp
         recon_local[:, z : z + dz, y : y + dy, x : x + dx] += pred_local * w_exp
 
@@ -274,17 +398,28 @@ def process_volume(volume_path, model_local, model_global, args, meta, device):
         weight_local[:, z : z + dz, y : y + dy, x : x + dx] += w
 
     # =====================================================
-    # NORMALIZATION
+    # NORMALIZE RECONSTRUCTIONS
     # =====================================================
+    # Divide the accumulated predictions by the accumulated blending weights.
     recon_global = recon_global / (weight_global + 1e-8)
     recon_local = recon_local / (weight_local + 1e-8)
 
     # =====================================================
-    # METRICS COMPARISON
+    # CALCULATE METRICS
     # =====================================================
-    tqdm.write(f"calculate metrics for {volume_id}")
+    tqdm.write(f"Calculate metrics for {volume_id}")
 
     def eval(pred):
+        """
+        Calculate all evaluation metrics for H and E channels.
+
+        Input:
+            pred: Predicted H&E volume.
+
+        Output:
+            Tuple containing channel-wise and mean PSNR, SSIM, and HFEN values.
+        """
+        # Calculate the six channel-specific metrics concurrently.
         with ThreadPoolExecutor(max_workers=6) as executor:
             f_psnr_h = executor.submit(psnr, gt[0], pred[0])
             f_ssim_h = executor.submit(ssim_3d, gt[0], pred[0])
@@ -302,6 +437,7 @@ def process_volume(volume_path, model_local, model_global, args, meta, device):
             ssim_e = f_ssim_e.result()
             hfen_e = f_hfen_e.result()
 
+        # Calculate the mean metric across the H and E channels.
         psnr_mean = (psnr_h + psnr_e) / 2
         ssim_mean = (ssim_h + ssim_e) / 2
         hfen_mean = (hfen_h + hfen_e) / 2
@@ -318,6 +454,7 @@ def process_volume(volume_path, model_local, model_global, args, meta, device):
             hfen_mean,
         )
 
+    # Evaluate the local and global reconstructions independently.
     psnr_h, ssim_h, hfen_h, psnr_e, ssim_e, hfen_e, psnr_mean, ssim_mean, hfen_mean = (
         eval(recon_local)
     )
@@ -332,6 +469,8 @@ def process_volume(volume_path, model_local, model_global, args, meta, device):
         ssim_mean_global,
         hfen_mean_global,
     ) = eval(recon_global)
+
+    # Evaluate the interpolation baseline only for the non-coordinate models.
     if not args.with_cord:
         (
             interp_psnr_h,
@@ -367,6 +506,7 @@ def process_volume(volume_path, model_local, model_global, args, meta, device):
         "model_global_hfen_mean": hfen_mean_global,
     }
 
+    # Add interpolation metrics only when coordinate channels are not used.
     if not args.with_cord:
         result.update(
             {
@@ -386,13 +526,27 @@ def process_volume(volume_path, model_local, model_global, args, meta, device):
 
 
 # =========================================================
-# WORKERS
+# WORKER PROCESSES
 # =========================================================
 def worker(gpu_id, volume_list, args, meta):
+    """
+    Run inference for a subset of volumes on one GPU.
+
+    Input:
+        gpu_id: GPU index assigned to the worker.
+        volume_list: Volumes assigned to this worker.
+        args: Parsed command-line arguments.
+        meta: Patch coordinate metadata.
+
+    Output:
+        List of result dictionaries for the assigned volumes.
+    """
     device = torch.device(f"cuda:{gpu_id}")
     print(f"GPU {gpu_id}: processing {len(volume_list)} volumes")
+
+    # Select coordinate-aware or standard model architectures.
     if args.with_cord:
-        print("Models with coordiantes")
+        print("Models with coordinates")
         model_global = DenseNet_with_global_cord(
             num_dense_blocks=model_config["num_dense_blocks"],
             num_layers_per_block=model_config["num_layers_per_block"],
@@ -408,7 +562,7 @@ def worker(gpu_id, volume_list, args, meta):
             n_heads=model_config["n_heads"],
         ).to(device)
     else:
-        print("Models without coordiantes")
+        print("Models without coordinates")
 
         model_global = DenseNet_with_global(
             num_dense_blocks=model_config["num_dense_blocks"],
@@ -426,6 +580,7 @@ def worker(gpu_id, volume_list, args, meta):
             n_heads=model_config["n_heads"],
         ).to(device)
 
+    # Load the EMA weights of both trained models.
     ckpt_global = torch.load(args.model_path_global, map_location=device)
     model_global.load_state_dict(ckpt_global["ema_model"])
     model_global.eval()
@@ -434,6 +589,7 @@ def worker(gpu_id, volume_list, args, meta):
     model_local.load_state_dict(ckpt_local["ema_model"])
     model_local.eval()
 
+    # Process all volumes assigned to this GPU.
     results = []
     for volume_path in tqdm(
         volume_list,
@@ -456,6 +612,16 @@ def worker(gpu_id, volume_list, args, meta):
 # MAIN PIPELINE
 # =========================================================
 def main():
+    """
+    Run multi-GPU inference, evaluation, and result aggregation.
+
+    Input:
+        Command-line arguments specifying model checkpoints, input volumes,
+        output directory, patch metadata, and coordinate usage.
+
+    Output:
+        Per-model CSV/Parquet files and a JSON summary of evaluation metrics.
+    """
 
     parser = argparse.ArgumentParser()
 
@@ -482,9 +648,11 @@ def main():
     )
     parser.add_argument(
         "--with_cord", action="store_true"
-    )  # without this argument it is inference without coord information
+    )  # Enables inference with spatial coordinate channels.
 
     args = parser.parse_args()
+
+    # Add a filename suffix when coordinate-aware models are evaluated.
     if args.with_cord:
         model_suffix = "_with_cord"
     else:
@@ -494,7 +662,8 @@ def main():
     # volume_paths = volume_paths[:4]
 
     print(f"Found {len(volume_paths)} volumes")
-    # split task on 2 gpus
+
+    # Split the workload across all available GPUs.
     if torch.cuda.device_count() == 0:
         raise RuntimeError("No CUDA GPUs found")
 
@@ -504,12 +673,13 @@ def main():
     volume_splits = [volume_paths[i::n_gpus] for i in range(n_gpus)]
 
     # =====================================================
-    # LOAD COORDINATES
+    # LOAD PATCH COORDINATES
     # =====================================================
     with open(args.coords_path, "r") as f:
         meta = json.load(f)
+
     # =====================================================
-    # MAIN LOOP
+    # RUN MULTI-GPU INFERENCE
     # =====================================================
     all_results = []
 
@@ -517,25 +687,33 @@ def main():
 
         futures = []
 
+        # Start one worker process for each available GPU.
         for gpu_id in range(n_gpus):
 
             futures.append(
                 executor.submit(worker, gpu_id, volume_splits[gpu_id], args, meta)
             )
 
+        # Collect the results returned by all worker processes.
         for future in futures:
             all_results.extend(future.result())
+
     print("Finished all volumes")
+
     # =====================================================
-    # SAVING AND SUMMARY
+    # SAVE RESULTS AND SUMMARY
     # =====================================================
     output_dir = Path(args.volume_dir_out)
     output_dir.mkdir(parents=True, exist_ok=True)
     df = pd.DataFrame(all_results)
-    # get overlap_percentage
+
+    # Extract the overlap identifier from the patch coordinate filename.
     coord_name = Path(args.coords_path).stem
     suffix = coord_name.split("_")[-2] + "_" + coord_name.split("_")[-1]
 
+    # =====================================================
+    # PREPARE MODEL RESULTS
+    # =====================================================
     df_model_local = df[
         ["volume_id"] + [c for c in df.columns if c.startswith("model_local")]
     ].copy()
@@ -543,6 +721,7 @@ def main():
         ["volume_id"] + [c for c in df.columns if c.startswith("model_global")]
     ].copy()
 
+    # Remove the model-specific column prefixes for the output tables.
     df_model_local.rename(
         columns={
             c: c.replace("model_local_", "")
@@ -561,6 +740,7 @@ def main():
         inplace=True,
     )
 
+    # Save local and global model results in both Parquet and CSV formats.
     df_model_local.to_parquet(
         output_dir / f"results_model_local{model_suffix}_{suffix}.parquet", index=False
     )
@@ -577,6 +757,7 @@ def main():
         output_dir / f"results_model_global{model_suffix}_{suffix}.csv", index=False
     )
 
+    # Save interpolation results only for the standard non-coordinate evaluation.
     if not args.with_cord:
 
         df_interp = df[
@@ -599,6 +780,10 @@ def main():
         df_interp.to_csv(
             output_dir / f"results_interpolation_{suffix}.csv", index=False
         )
+
+    # =====================================================
+    # CALCULATE SUMMARY STATISTICS
+    # =====================================================
     summary = {}
 
     summary_datasets = [
@@ -609,6 +794,7 @@ def main():
     if not args.with_cord:
         summary_datasets.append(("interp", df_interp))
 
+    # Calculate mean and standard deviation for every evaluation metric.
     for prefix, d in summary_datasets:
 
         for metric in [
@@ -627,6 +813,16 @@ def main():
             summary[f"{prefix}_{metric}_std"] = float(d[metric].std())
 
     def print_summary(name, prefix):
+        """
+        Print aggregated evaluation statistics for one result dataset.
+
+        Input:
+            name: Display name of the evaluated dataset.
+            prefix: Prefix used for the corresponding summary metrics.
+
+        Output:
+            None. Prints formatted statistics to the console.
+        """
 
         print(f"\n=== {name} ===")
 
@@ -663,18 +859,23 @@ def main():
             f"HFEN : {summary[f'{prefix}_hfen_mean_mean']:.4f} ± {summary[f'{prefix}_hfen_mean_std']:.4f}"
         )
 
+    # Print summaries for all evaluated methods.
     print_summary("LOCAL MODEL", "model_local")
     print_summary("GLOBAL MODEL", "model_global")
 
     if not args.with_cord:
         print_summary("INTERPOLATION", "interp")
+
+    # Save all summary statistics as a JSON file.
     with open(output_dir / f"summary{model_suffix}_{suffix}.json", "w") as f:
         json.dump(summary, f, indent=4)
 
 
 if __name__ == "__main__":
+    # Use the spawn method to safely initialize multiprocessing workers.
     multiprocessing.set_start_method("spawn", force=True)
     main()
 
+#Example commands:
 # python inference_densenet_calculate_all_volumes.py
 # python inference_densenet_calculate_all_volumes.py --with_cord --model_path_local "/home/rishabh/Desktop/3D_sparse_sampling_inpainting/densenet_cord_exps_new/best_model.pth" --model_path_global "/home/rishabh/Desktop/3D_sparse_sampling_inpainting/densenet_with_global_cord_exps_new/best_model.pth"

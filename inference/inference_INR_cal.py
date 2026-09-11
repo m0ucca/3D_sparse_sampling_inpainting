@@ -1,3 +1,27 @@
+"""
+INR Reconstruction Evaluation
+------------------------------
+Evaluates trained INR models on selected H&E volumes using PSNR, SSIM, and HFEN.
+
+Input:
+    - JSON file containing selected volume paths.
+    - HDF5 volumes containing H and E channels.
+    - Trained INR model checkpoints.
+
+Output:
+    - Per-volume metrics saved as Parquet and CSV.
+    - Aggregate mean and standard deviation saved as JSON.
+    - Printed summary of H, E, and mean H&E metrics.
+
+Usage:
+    python inference_INR_cal.py --selection <PATH_TO_SELECTION_JSON>
+
+    Optional arguments:
+        --weights_dir <PATH_TO_WEIGHTS>
+        --output_dir <PATH_TO_OUTPUT>
+        --num_workers <NUMBER_OF_PROCESSES>
+"""
+
 import argparse
 import json
 from concurrent.futures import ProcessPoolExecutor
@@ -19,14 +43,17 @@ from tqdm import tqdm
 
 
 def psnr(gt, pred, max_val=1.0):
+    """Calculate the peak signal-to-noise ratio between ground truth and prediction."""
     mse = np.mean((gt - pred) ** 2)
     return 10 * np.log10((max_val**2) / (mse + 1e-8))
 
 
 def ssim_3d(gt, pred):
+    """Calculate the mean slice-wise SSIM over the z-axis."""
 
     scores = []
 
+    # Calculate 2D SSIM independently for each z-slice.
     for z in range(gt.shape[0]):
         scores.append(ssim(gt[z], pred[z], data_range=1))
 
@@ -34,7 +61,9 @@ def ssim_3d(gt, pred):
 
 
 def hfen_3d(gt, pred, sigma=1.5):
+    """Calculate the high-frequency error norm using a Laplacian-of-Gaussian filter."""
 
+    # Apply the Laplacian-of-Gaussian filter to emphasize high-frequency structures.
     gt_log = gaussian_laplace(gt, sigma=sigma)
 
     pr_log = gaussian_laplace(pred, sigma=sigma)
@@ -48,6 +77,7 @@ def hfen_3d(gt, pred, sigma=1.5):
 
 
 def load_volume(path):
+    """Load the H and E channels from an HDF5 volume."""
 
     with h5py.File(path, "r") as f:
 
@@ -63,15 +93,18 @@ def load_volume(path):
 
 
 def create_coordinates(shape):
+    """Create normalized 3D coordinates for every voxel in a volume."""
 
     z_dim, y_dim, x_dim = shape
 
+    # Create a coordinate for every voxel in the volume.
     z, y, x = np.meshgrid(
         np.arange(z_dim), np.arange(y_dim), np.arange(x_dim), indexing="ij"
     )
 
     coords = np.stack([z.ravel(), y.ravel(), x.ravel()], axis=1).astype(np.float32)
 
+    # Normalize coordinates to the range [0, 1] for INR input.
     coords /= np.array([z_dim - 1, y_dim - 1, x_dim - 1], dtype=np.float32)
 
     return coords
@@ -86,11 +119,13 @@ def create_coordinates(shape):
 def reconstruct_INR(
     model, coords, shape, device, batch_size=65536, show_progress=False
 ):
+    """Reconstruct a full H&E volume from normalized voxel coordinates."""
 
     preds = []
 
     coords = torch.from_numpy(coords)
 
+    # Process coordinates in batches to limit GPU memory usage.
     iterator = range(0, len(coords), batch_size)
 
     if show_progress:
@@ -105,6 +140,7 @@ def reconstruct_INR(
 
         preds.append(out.cpu().numpy())
 
+    # Combine all batch predictions and restore the original volume shape.
     pred = np.concatenate(preds, axis=0)
 
     pred = pred.reshape(shape[0], shape[1], shape[2], 2)
@@ -112,6 +148,7 @@ def reconstruct_INR(
     H_pred = pred[..., 0]
     E_pred = pred[..., 1]
 
+    # Restrict predicted intensities to the normalized range [0, 1].
     H_pred = np.clip(H_pred, 0, 1)
 
     E_pred = np.clip(E_pred, 0, 1)
@@ -120,13 +157,13 @@ def reconstruct_INR(
 
 
 """
-Model BAsed on https://github.com/INR4MICCAI/INRTutorial/blob/main/INR_Tutorial.ipynb
+Model based on https://github.com/INR4MICCAI/INRTutorial/blob/main/INR_Tutorial.ipynb
 """
 
 
 class WIRELayer(nn.Module):
     """
-    Implicit representation with Gabor nonlinearity
+    Implicit representation with Gabor nonlinearity.
     Implementation based on https://github.com/vishwa91/wire
     """
 
@@ -145,6 +182,7 @@ class WIRELayer(nn.Module):
         self.scale = nn.Linear(in_size, out_size, bias=True)
 
     def forward(self, x):
+        """Apply the Gabor/WIRE nonlinear transformation."""
         omega = self.omega_0 * self.freqs(x)
         scale = self.scale(x) * self.scale_0
         x = torch.cos(omega) * torch.exp(-(scale * scale))
@@ -152,6 +190,7 @@ class WIRELayer(nn.Module):
 
 
 class INR(torch.nn.Module):
+    """Implicit neural representation used for H&E volume reconstruction."""
 
     def __init__(
         self,
@@ -171,6 +210,7 @@ class INR(torch.nn.Module):
         self.layers = nn.ModuleList(a)
 
     def forward(self, x: torch.Tensor):
+        """Forward normalized voxel coordinates through the INR."""
         for layer in self.layers:
             x = layer(x)
         return x
@@ -180,23 +220,27 @@ class INR(torch.nn.Module):
 # PROCESS VOLUME
 # =========================================================
 def process_volume(volume_path, args):
+    """Load one volume, run INR reconstruction, and calculate evaluation metrics."""
     device = torch.device("cuda:0")
 
-    # load GT
+    # Load the ground-truth H&E volume.
     H_gt, E_gt = load_volume(volume_path)
 
     shape = H_gt.shape
 
+    # Generate normalized coordinates for every voxel.
     coords = create_coordinates(shape)
 
     volume_id = volume_path.stem
 
+    # Load the volume-specific INR checkpoint.
     weight_path = Path(args.weights_dir) / f"{volume_id}.pth"
 
     checkpoint = torch.load(weight_path, map_location=device)
 
     cfg = checkpoint["config"]
 
+    # Recreate the INR architecture from the stored checkpoint configuration.
     model = INR(
         in_size=3,
         out_size=2,
@@ -209,10 +253,12 @@ def process_volume(volume_path, args):
     model.load_state_dict(checkpoint["model_state"])
     model.eval()
 
+    # Reconstruct both H and E channels from the voxel coordinates.
     H_pred, E_pred = reconstruct_INR(model, coords, shape, device)
 
     metrics = {}
 
+    # Calculate PSNR, SSIM, and HFEN independently for both channels.
     for name, gt, pred in [("H", H_gt, H_pred), ("E", E_gt, E_pred)]:
 
         metrics[name] = {
@@ -229,6 +275,7 @@ def process_volume(volume_path, args):
     ssim_e = metrics["E"]["SSIM"]
     hfen_e = metrics["E"]["HFEN"]
 
+    # Calculate the mean metric across the H and E channels.
     psnr_mean = (psnr_h + psnr_e) / 2
     ssim_mean = (ssim_h + ssim_e) / 2
     hfen_mean = (hfen_h + hfen_e) / 2
@@ -254,6 +301,7 @@ def process_volume(volume_path, args):
 
 
 def main():
+    """Evaluate INR reconstructions for all selected volumes and save the results."""
 
     parser = argparse.ArgumentParser()
 
@@ -272,11 +320,14 @@ def main():
     parser.add_argument("--num_workers", type=int, default=3)
 
     args = parser.parse_args()
+
+    # Load the list of volumes selected for evaluation.
     with open(args.selection, "r") as f:
         selection = json.load(f)
     volume_paths = [Path(item["path"]) for item in selection["selection"]]
     output_dir = Path(args.output_dir)
 
+    # Process volumes in parallel and collect the per-volume metrics.
     with ProcessPoolExecutor(max_workers=args.num_workers) as executor:
         results = list(
             tqdm(
@@ -293,6 +344,7 @@ def main():
     df.to_parquet(output_dir / f"results_INR.parquet", index=False)
     df.to_csv(output_dir / f"results_INR.csv", index=False)
 
+    # Calculate mean and standard deviation across all evaluated volumes.
     summary = {}
 
     for metric in [
@@ -311,6 +363,7 @@ def main():
         summary[f"{metric}_std"] = float(df[metric].std())
 
     def print_summary(name):
+        """Print the aggregated evaluation metrics for the selected volumes."""
 
         print(f"\n=== {name} ===")
 
@@ -335,7 +388,10 @@ def main():
             f"HFEN : {summary[f'hfen_mean_mean']:.4f} ± {summary[f'hfen_mean_std']:.4f}"
         )
 
+    # Print the final evaluation summary.
     print_summary("INR")
+
+    # Save the aggregate evaluation metrics to JSON.
     with open(output_dir / "summary_INR.json", "w") as f:
         json.dump(summary, f, indent=4)
 
@@ -343,4 +399,5 @@ def main():
 if __name__ == "__main__":
     main()
 
+# Example commands:
 # CUDA_VISIBLE_DEVICES=0 python inference_INR_cal.py

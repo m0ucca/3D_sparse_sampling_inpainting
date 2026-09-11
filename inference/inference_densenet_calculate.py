@@ -1,3 +1,32 @@
+"""
+Multi-patch DenseNet inference and evaluation for 3D H&E volumes that calculates the metrics for one volume.
+
+Main stages:
+1. Load ground-truth, interpolated, and optional global volumes.
+2. Load patch coordinates and the selected DenseNet architecture.
+3. Run inference on overlapping patches with optional coordinate channels.
+4. Reconstruct the full volume using Gaussian-weighted patch blending.
+5. Calculate PSNR, SSIM, and HFEN for the model and interpolation baseline.
+
+Input:
+    HDF5 volumes, model checkpoints, and patch-coordinate metadata.
+
+Output:
+    Console output containing reconstruction and metric results.
+
+Usage:
+    python inference_densenet_calculate.py --model_path <PATH_TO_MODEL> \
+        --volume <PATH_TO_VOLUME> --coords_path <PATH_TO_COORDS>
+
+    Optional arguments:
+        --model_path <PATH_TO_MODEL>
+        --volume <PATH_TO_VOLUME>
+        --coords_path <PATH_TO_COORDS>
+        --index <PATCH_INDEX>
+        --with_global
+        --with_cord
+"""
+
 import argparse
 import json
 import os
@@ -20,13 +49,15 @@ from src.model_densenet import (DenseNet, DenseNet_Cord, DenseNet_with_global,
 # =========================================================
 # CONFIG
 # =========================================================
+# Use CUDA when available and otherwise fall back to CPU.
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
+# Shared architecture configuration for all supported model variants.
 model_config = {
     "num_dense_blocks": 5,
     "num_layers_per_block": 5,
     "number_of_channels": 10,
-    "channels": "HE",  # supports H, E, HE
+    "channels": "HE",  # Supports H, E, or HE.
     "n_heads": 4,
 }
 
@@ -35,7 +66,17 @@ model_config = {
 # GAUSSIAN WEIGHTS (for patch blending)
 # =========================================================
 def gaussian_1d(length, sigma=None):
-    """Creates a 1D Gaussian window for smooth blending."""
+    """
+    Create a 1D Gaussian window for smooth patch blending.
+
+    Args:
+        length: Number of elements in the Gaussian window.
+        sigma: Standard deviation of the Gaussian. If None, it is
+            derived from the window length.
+
+    Returns:
+        1D NumPy array containing the Gaussian weights.
+    """
     if sigma is None:
         sigma = length / 6
 
@@ -46,7 +87,15 @@ def gaussian_1d(length, sigma=None):
 
 
 def gaussian_3d(dz, dy, dx):
-    """Creates a 3D Gaussian weight volume."""
+    """
+    Create a separable 3D Gaussian weight volume.
+
+    Args:
+        dz, dy, dx: Size of the weight volume along z, y, and x.
+
+    Returns:
+        3D float32 NumPy array containing Gaussian blending weights.
+    """
     gz = gaussian_1d(dz)
     gy = gaussian_1d(dy)
     gx = gaussian_1d(dx)
@@ -61,18 +110,27 @@ def gaussian_3d(dz, dy, dx):
 # =========================================================
 def add_coordinate_channels(patch, start_coord, volume_shape):
     """
-    patch: (C,D,H,W)
-    """
+    Add normalized spatial coordinate channels to an input patch.
 
+    Args:
+        patch: Input patch with shape (C, D, H, W).
+        start_coord: Starting z, y, and x coordinates of the patch.
+        volume_shape: Full volume dimensions (Z, Y, X).
+
+    Returns:
+        Patch with three additional normalized coordinate channels.
+    """
     z0, y0, x0 = start_coord
     Z, Y, X = volume_shape
 
     dz, dy, dx = patch.shape[1:]
 
+    # Normalize absolute voxel coordinates to the range [0, 1].
     z_coord = torch.arange(z0, z0 + dz).float() / (Z - 1)
     y_coord = torch.arange(y0, y0 + dy).float() / (Y - 1)
     x_coord = torch.arange(x0, x0 + dx).float() / (X - 1)
 
+    # Create a 3D coordinate grid matching the spatial dimensions of the patch.
     zz, yy, xx = torch.meshgrid(z_coord, y_coord, x_coord, indexing="ij")
 
     coord = torch.stack([zz, yy, xx], dim=0).numpy().astype(np.float32)
@@ -85,8 +143,17 @@ def add_coordinate_channels(patch, start_coord, volume_shape):
 # =========================================================
 def run_model(model, patch, g_vol):
     """
-    Runs inference for a single patch.
+    Run inference for a single patch.
+
+    Args:
+        model: Loaded DenseNet model.
+        patch: Input patch with shape (C, D, H, W).
+        g_vol: Optional global volume tensor for global model variants.
+
+    Returns:
+        Model prediction as a NumPy array without the batch dimension.
     """
+    # Add the batch dimension and move the patch to the inference device.
     if g_vol is None:
         patch = torch.from_numpy(patch).unsqueeze(0).to(device)
 
@@ -95,6 +162,7 @@ def run_model(model, patch, g_vol):
                 pred = model(patch)
     else:
         patch = torch.from_numpy(patch).unsqueeze(0).to(device)
+
         with torch.inference_mode():
             with torch.cuda.amp.autocast():
                 pred = model(patch, g_vol)
@@ -106,7 +174,18 @@ def run_model(model, patch, g_vol):
 # METRICS
 # =========================================================
 def psnr(gt, pred, max_val=None):
-    """Peak Signal-to-Noise Ratio."""
+    """
+    Calculate the Peak Signal-to-Noise Ratio.
+
+    Args:
+        gt: Ground-truth volume.
+        pred: Predicted volume.
+        max_val: Maximum intensity value. If None, the maximum value
+            of the ground truth is used.
+
+    Returns:
+        PSNR value in decibels.
+    """
     mse = np.mean((gt - pred) ** 2)
     if max_val is None:
         max_val = gt.max()
@@ -114,9 +193,19 @@ def psnr(gt, pred, max_val=None):
 
 
 def ssim_3d(gt, pred):
-    """Computes SSIM slice-wise along Z-axis."""
+    """
+    Calculate mean slice-wise SSIM along the z-axis.
+
+    Args:
+        gt: Ground-truth volume.
+        pred: Predicted volume.
+
+    Returns:
+        Mean SSIM over all z-slices.
+    """
     scores = []
 
+    # Calculate 2D SSIM independently for every z-slice.
     for z in range(gt.shape[0]):
         gt_z = gt[z]
         pr_z = pred[z]
@@ -127,7 +216,19 @@ def ssim_3d(gt, pred):
 
 
 def hfen_3d(gt, pred, sigma=1.5):
-    """High Frequency Error Norm using Laplacian of Gaussian."""
+    """
+    Calculate the High-Frequency Error Norm (HFEN).
+
+    Args:
+        gt: Ground-truth volume.
+        pred: Predicted volume.
+        sigma: Standard deviation of the Laplacian-of-Gaussian filter.
+
+    Returns:
+        Normalized HFEN value.
+    """
+    # Apply a Laplacian-of-Gaussian filter to emphasize high-frequency
+    # structural differences between the two volumes.
     gt_log = gaussian_laplace(gt, sigma=sigma)
     pr_log = gaussian_laplace(pred, sigma=sigma)
 
@@ -138,7 +239,14 @@ def hfen_3d(gt, pred, sigma=1.5):
 # MAIN PIPELINE
 # =========================================================
 def main():
+    """
+    Run multi-patch DenseNet inference and evaluate the reconstruction.
 
+    Loads the ground-truth and interpolated volumes, selects the requested
+    model variant, reconstructs the volume from overlapping patch predictions,
+    and compares the reconstruction against the ground truth and interpolation
+    baseline.
+    """
     parser = argparse.ArgumentParser()
 
     parser.add_argument(
@@ -159,10 +267,10 @@ def main():
     parser.add_argument("--index", type=int, default=0)
     parser.add_argument(
         "--with_global", action="store_true"
-    )  # without this argument it is inference without global information
+    )  # Without this argument, inference does not use global information.
     parser.add_argument(
         "--with_cord", action="store_true"
-    )  # without this argument it is inference without coord information
+    )  # Without this argument, inference does not use coordinate information.
 
     args = parser.parse_args()
 
@@ -171,6 +279,7 @@ def main():
     # =====================================================
     # IDENTIFY VOLUME ID
     # =====================================================
+    # Extract the common volume identifier from the input filename.
     volume_path = Path(args.volume)
     volume_id = volume_path.stem
     volume_id = re.sub(r"_sparse\d+", "", volume_id)
@@ -181,18 +290,23 @@ def main():
     # =====================================================
     # PATH SETUP
     # =====================================================
+    # Construct paths for the interpolated input, ground truth,
+    # and optional downsampled global volume.
     volume_dir = volume_path.parent
     base_dir = volume_dir.parent
 
     interp_path = volume_path
     full_path = base_dir / "full" / f"{volume_id}.h5"
     global_path = base_dir / "downsampled_256" / f"{volume_id}_sparse5_downsampled.h5"
+
     print(f"Interpolated: {interp_path}")
     print(f"GT: {full_path}")
     print(f"Global: {global_path}")
+
     # =====================================================
     # LOAD GROUND TRUTH
     # =====================================================
+    # Load the required H&E channels according to the model configuration.
     with h5py.File(full_path, "r") as f_gt:
         if model_config["channels"] == "H":
             gt = f_gt["H"][:]
@@ -207,6 +321,7 @@ def main():
     # =====================================================
     # LOAD INTERPOLATION
     # =====================================================
+    # Load the corresponding interpolated volume used as model input.
     with h5py.File(interp_path, "r") as f_interp:
         if model_config["channels"] == "H":
             interp = f_interp["H"][:].astype(np.float32)
@@ -220,6 +335,7 @@ def main():
     # =====================================================
     # LOAD PATCH METADATA
     # =====================================================
+    # Load patch coordinates and retain only entries belonging to this volume.
     with open(args.coords_path, "r") as f:
         meta = json.load(f)
 
@@ -234,6 +350,8 @@ def main():
     print("Loading model...")
     path_parts = Path(args.model_path).parts
 
+    # Select the appropriate architecture based on the global and coordinate
+    # information flags and verify that the checkpoint path matches the model.
     if args.with_global:
         if args.with_cord:
             if "densenet_with_global_cord_exps_new" not in path_parts:
@@ -299,14 +417,16 @@ def main():
             ).to(device)
             print("Model: DenseNet")
 
+    # Load the EMA weights stored in the checkpoint and switch to evaluation mode.
     ckpt = torch.load(args.model_path, map_location=device)
     model.load_state_dict(ckpt["ema_model"])
     model.eval()
 
     # =====================================================
-    # LOAD DOWNSAMPLED GLOBAEL VOLUME
+    # LOAD DOWNSAMPLED GLOBAL VOLUME
     # =====================================================
     if args.with_global:
+        # Load the global H&E information together with the confidence map.
         with h5py.File(global_path, "r", swmr=True, libver="latest") as f:
 
             if model_config["channels"] == "H":
@@ -327,12 +447,16 @@ def main():
                 confidence = f["confidence"][:]
 
                 g_vol = np.stack([h, e, confidence], axis=0)
+
+            # Add the batch dimension and move the global volume to the device.
             g_vol = torch.from_numpy(g_vol.astype(np.float32)).unsqueeze(0).to(device)
     else:
         g_vol = None
+
     # =====================================================
     # VOLUME SIZE
     # =====================================================
+    # Determine the reconstruction size from the spatial extent of all patches.
     max_x = max(m["start_coord"][2] + m["patch_size"][2] for m in meta)
     max_y = max(m["start_coord"][1] + m["patch_size"][1] for m in meta)
     max_z = max(m["start_coord"][0] + m["patch_size"][0] for m in meta)
@@ -342,12 +466,15 @@ def main():
     # =====================================================
     # ALLOCATE OUTPUT
     # =====================================================
+    # Store both the weighted predictions and accumulated blending weights.
     recon = np.zeros((out_ch, max_z, max_y, max_x), dtype=np.float32)
     weight = np.zeros((1, max_z, max_y, max_x), dtype=np.float32)
 
     # =====================================================
     # GAUSSIAN WINDOW
     # =====================================================
+    # Generate a spatially varying weight that gives patch centers higher
+    # importance than patch boundaries during reconstruction.
     dz, dy, dx = meta[0]["patch_size"]
     w = gaussian_3d(dz, dy, dx)
 
@@ -360,23 +487,29 @@ def main():
     # RECONSTRUCTION LOOP
     # =====================================================
     print("Running patch inference...")
+
+    # Run inference for every patch and accumulate the weighted predictions.
     for item in tqdm(meta, total=len(meta), desc="Reconstructing volume", unit="patch"):
 
         z, y, x = item["start_coord"]
         dz, dy, dx = item["patch_size"]
 
         patch = interp[:, z : z + dz, y : y + dy, x : x + dx]
+
+        # Append normalized spatial coordinates when using the coordinate-aware model.
         if args.with_cord:
             patch = add_coordinate_channels(patch, (z, y, x), (Z, Y, X))
 
         pred = run_model(model, patch, g_vol)
 
+        # Blend overlapping predictions using Gaussian weights.
         recon[:, z : z + dz, y : y + dy, x : x + dx] += pred * w_exp
         weight[:, z : z + dz, y : y + dy, x : x + dx] += w
 
     # =====================================================
     # NORMALIZATION
     # =====================================================
+    # Normalize the accumulated predictions by the accumulated blending weights.
     recon = recon / (weight + 1e-8)
 
     # =====================================================
@@ -385,7 +518,19 @@ def main():
     print("\n===== METRICS =====")
 
     def eval_all(name, pred):
+        """
+        Calculate and print H&E reconstruction metrics.
+
+        Args:
+            name: Name of the evaluated method.
+            pred: Predicted or baseline H&E volume.
+
+        Returns:
+            None. The calculated metrics are printed to the console.
+        """
         print(f"\n{name}")
+
+        # Evaluate the hematoxylin channel.
         print("\nH channel:")
         psnr_h = psnr(gt[0], pred[0])
         print("PSNR:", psnr_h)
@@ -394,6 +539,7 @@ def main():
         hfen_h = hfen_3d(gt[0], pred[0])
         print("HFEN:", hfen_h)
 
+        # Evaluate the eosin channel.
         print("\nE channel:")
         psnr_e = psnr(gt[1], pred[1])
         print("PSNR:", psnr_e)
@@ -402,6 +548,7 @@ def main():
         hfen_e = hfen_3d(gt[1], pred[1])
         print("HFEN:", hfen_e)
 
+        # Calculate the mean metric across the H&E channels.
         print("\nMEAN:")
         psnr_mean = (psnr_h + psnr_e) / 2
         ssim_mean = (ssim_h + ssim_e) / 2
@@ -418,6 +565,8 @@ def main():
 if __name__ == "__main__":
     main()
 
+
+# Example commands:
 # python inference_densenet_calculate.py
 # python inference_densenet_calculate.py --with_global --model_path "/home/rishabh/Desktop/3D_sparse_sampling_inpainting/densenet_with_global_exps_new/best_model.pth"
 # python inference_densenet_calculate.py --with_cord --model_path "/home/rishabh/Desktop/3D_sparse_sampling_inpainting/densenet_cord_exps_new/best_model.pth"

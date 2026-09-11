@@ -1,4 +1,35 @@
-# load input "inputoaltion" and gloabl volume with path and geos trough modelv and gives out reconsctructed voluem and cacluates variables with tag in he safed file.
+#!/usr/bin/env python3
+"""
+DenseNet inference and evaluation for 3D H&E volumes.
+
+Main stages:
+1. Load input, ground-truth, and global volumes.
+2. Run local and global DenseNet inference on overlapping patches.
+3. Reconstruct volumes using Gaussian-weighted fusion.
+4. Calculate PSNR, SSIM, and HFEN metrics.
+5. Save tagged metrics as a JSON file.
+6. Visualize the results in Napari.
+
+Input:
+    HDF5 volumes, model checkpoints, and patch metadata.
+
+Output:
+    Tagged JSON metrics file and interactive Napari visualization.
+
+Usage:
+    python future_work_inference.py --volume <INPUT_VOLUME> \
+        --downsampled_path <GLOBAL_VOLUME> --tag <TAG>
+
+    Optional arguments:
+        --model_path_local <PATH_TO_LOCAL_CHECKPOINT>
+        --model_path_global <PATH_TO_GLOBAL_CHECKPOINT>
+        --volume <PATH_TO_INPUT_VOLUME>
+        --coords_path <PATH_TO_COORDINATES>
+        --downsampled_path <PATH_TO_GLOBAL_VOLUME>
+        --tag <TAG>
+        --sparse
+"""
+
 import argparse
 import json
 import os
@@ -19,7 +50,7 @@ from tqdm import tqdm
 from src.model_densenet import DenseNet, DenseNet_with_global
 
 # =========================================================
-# CONFIG
+# CONFIGURATION
 # =========================================================
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
@@ -36,6 +67,16 @@ model_config = {
 # GAUSSIAN WEIGHTS (for overlap fusion)
 # =========================================================
 def gaussian_1d(length, sigma=None):
+    """
+    Generate one-dimensional Gaussian weights.
+
+    Args:
+        length: Number of elements.
+        sigma: Gaussian standard deviation. If None, length / 6 is used.
+
+    Returns:
+        One-dimensional Gaussian weighting array.
+    """
     if sigma is None:
         sigma = length / 6
 
@@ -46,6 +87,17 @@ def gaussian_1d(length, sigma=None):
 
 
 def gaussian_3d(dz, dy, dx):
+    """
+    Generate a three-dimensional Gaussian weighting volume.
+
+    Args:
+        dz: Z dimension of the patch.
+        dy: Y dimension of the patch.
+        dx: X dimension of the patch.
+
+    Returns:
+        Three-dimensional Gaussian weighting array.
+    """
     gz = gaussian_1d(dz)
     gy = gaussian_1d(dy)
     gx = gaussian_1d(dx)
@@ -59,7 +111,17 @@ def gaussian_3d(dz, dy, dx):
 # METRICS
 # =========================================================
 def psnr(gt, pred, max_val=None):
-    """Peak Signal-to-Noise Ratio."""
+    """
+    Calculate the Peak Signal-to-Noise Ratio.
+
+    Args:
+        gt: Ground-truth volume.
+        pred: Predicted volume.
+        max_val: Maximum intensity value. If None, the maximum of gt is used.
+
+    Returns:
+        PSNR value.
+    """
     mse = np.mean((gt - pred) ** 2)
     if max_val is None:
         max_val = gt.max()
@@ -67,7 +129,16 @@ def psnr(gt, pred, max_val=None):
 
 
 def ssim_3d(gt, pred):
-    """Computes SSIM slice-wise along Z-axis."""
+    """
+    Calculate SSIM slice-wise along the Z-axis.
+
+    Args:
+        gt: Ground-truth volume.
+        pred: Predicted volume.
+
+    Returns:
+        Mean SSIM across all Z-slices.
+    """
     scores = []
 
     for z in range(gt.shape[0]):
@@ -80,7 +151,17 @@ def ssim_3d(gt, pred):
 
 
 def hfen_3d(gt, pred, sigma=1.5):
-    """High Frequency Error Norm using Laplacian of Gaussian."""
+    """
+    Calculate the High Frequency Error Norm using a Laplacian of Gaussian.
+
+    Args:
+        gt: Ground-truth volume.
+        pred: Predicted volume.
+        sigma: Standard deviation of the Gaussian filter.
+
+    Returns:
+        HFEN value.
+    """
     gt_log = gaussian_laplace(gt, sigma=sigma)
     pr_log = gaussian_laplace(pred, sigma=sigma)
 
@@ -92,7 +173,15 @@ def hfen_3d(gt, pred, sigma=1.5):
 # =========================================================
 def run_model(model, patch, g_vol):
     """
-    Runs inference for a single patch.
+    Run inference for a single input patch.
+
+    Args:
+        model: DenseNet model used for inference.
+        patch: Input image patch as a NumPy array.
+        g_vol: Global volume tensor or None for the local model.
+
+    Returns:
+        Model prediction as a NumPy array.
     """
     if g_vol is None:
         patch = torch.from_numpy(patch).unsqueeze(0).to(device)
@@ -113,6 +202,13 @@ def run_model(model, patch, g_vol):
 # MAIN
 # =========================================================
 def main():
+    """
+    Load data and models, reconstruct the volume, calculate metrics,
+    save the results, and visualize the reconstructions.
+
+    Returns:
+        None.
+    """
 
     parser = argparse.ArgumentParser()
 
@@ -160,6 +256,7 @@ def main():
     print(f"Input: {input_path}")
     print(f"Full GT: {full_path}")
     print(f"Global: {global_path}")
+
     # =====================================================
     # LOAD FULL GROUND TRUTH VOLUME
     # =====================================================
@@ -181,8 +278,9 @@ def main():
             raise ValueError("Invalid channels config")
     gt = gt.astype(np.float32)
     print(f"GT shape: {gt.shape}")
+
     # =====================================================
-    # LOAD INTERPOLATION MODEL
+    # LOAD INPUT VOLUME
     # =====================================================
     with h5py.File(input_path, "r") as f_input:
         if model_config["channels"] == "H":
@@ -195,6 +293,7 @@ def main():
             h = f_input["H"][:]
             e = f_input["E"][:]
             input = np.stack([h, e], axis=0).astype(np.float32)
+
     # =====================================================
     # LOAD PATCH METADATA
     # =====================================================
@@ -320,6 +419,16 @@ def main():
     print("\n===== METRICS =====")
 
     def eval_all(name, pred):
+        """
+        Calculate PSNR, SSIM, and HFEN for both H and E channels.
+
+        Args:
+            name: Name of the evaluated volume.
+            pred: Predicted volume.
+
+        Returns:
+            Dictionary containing channel-wise and mean metrics.
+        """
         print(f"\n{name}")
         print("\nH channel:")
         psnr_h = psnr(gt[0], pred[0])
@@ -376,7 +485,8 @@ def main():
 
     with open(metrics_filename, "w") as f_json:
         json.dump(final_metrics_dict, f_json, indent=4)
-    print(f"\n[+] Metrics safed under: {metrics_filename}")
+    print(f"\n[+] Metrics saved under: {metrics_filename}")
+
     # =====================================================
     # VISUALIZATION
     # =====================================================
@@ -413,7 +523,7 @@ def main():
             iso_threshold=0.2,
             scale=voxel_size,
         )
-        # inputolation
+        # Input volume
         viewer.add_image(
             input[0],
             name="Input H",
@@ -556,6 +666,7 @@ def main():
 if __name__ == "__main__":
     main()
 
+# Example commands:
 # python future_work_inference.py --volume "/home/rishabh/Desktop/future_work_data/only_downsampled_z/c002_B_subvol_006_simulation_results_upscaled.h5" --downsampled_path "/home/rishabh/Desktop/future_work_data/only_downsampled_z/c002_B_subvol_006_simulation_results_downsampled.h5" --tag "only downsampled"
 
 # python future_work_inference.py --volume "/home/rishabh/Desktop/future_work_data/only_degradation/c002_B_subvol_006_simulation_results_no_sparse.h5" --downsampled_path "/home/rishabh/Desktop/future_work_data/only_degradation/c002_B_subvol_006_simulation_results_no_sparse_downsampled.h5" --tag "only degradation"
