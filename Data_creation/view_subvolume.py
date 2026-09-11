@@ -23,7 +23,7 @@ if not os.path.exists(args.subvolume):
 # Load HDF5
 # ====================
 z_start = 0
-z_end = 700
+z_end = 1000
 with h5py.File(args.subvolume, "r") as f:
     H = f["H"][z_start:z_end]
     E = f["E"][z_start:z_end]   # load full channel
@@ -48,7 +48,7 @@ with h5py.File(args.subvolume, "r") as f:
 # ====================
 # Napari viewer
 # ====================
-viewer = napari.Viewer(ndisplay=3)
+viewer = napari.Viewer(ndisplay=2)
 viewer.dims.axis_labels = ["Z", "Y", "X"]
 voxel_size = (0.896, 0.896, 0.896)
 viewer.scale_bar.visible = True
@@ -59,8 +59,9 @@ viewer.add_image(
     name="H",
     rendering="iso",
     colormap="blue",
-    opacity=0.3,
-    iso_threshold=0.2
+    opacity=1,
+    iso_threshold=0.2,
+    scale=voxel_size
 )
 
 viewer.add_image(
@@ -68,8 +69,9 @@ viewer.add_image(
     name="E",
     rendering="iso",
     colormap="pink",
-    opacity=0.3,
-    iso_threshold=0.2
+    opacity=1,
+    iso_threshold=0.2,
+    scale=voxel_size
 )
 
 napari.run()
@@ -79,4 +81,6 @@ napari.run()
 #python view_subvolume.py --subvolume "/media/rishabh/8750e5f0-bb20-4166-a89f-b35438027078/Data_Pathology_3D/subvolumes/train/sparse/c048_A_subvol_003_sparse5.h5"
 #python view_subvolume.py --subvolume "/media/rishabh/8750e5f0-bb20-4166-a89f-b35438027078/Data_Pathology_3D/subvolumes/train/interpolated/c048_A_subvol_003_sparse5_interpolated.h5"
 #python view_subvolume.py --subvolume "/media/rishabh/SSD_1/Data_Pathology_3D/subvolumes/test/interpolated/c002_B_subvol_006_sparse5_interpolated.h5"
-
+#python view_subvolume.py --subvolume "/home/rishabh/Desktop/future_work_data/only_downsampled_z/c002_B_subvol_006_simulation_results_downsampled_z.h5"
+#python view_subvolume.py --subvolume "/home/rishabh/Desktop/future_work_data/only_degradation/c002_B_subvol_006_simulation_results_no_sparse.h5"
+#python view_subvolume.py --subvolume "/home/rishabh/Desktop/future_work_data/c002_B_subvol_006_simulation_results_sparse.h5"

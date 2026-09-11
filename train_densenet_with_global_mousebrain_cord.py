@@ -37,7 +37,8 @@ config = {
     "val_interval": 500, # countet in global steps 
     "save_interval": 1000, # countet in global steps 
     "num_val_batches": 1000,
-    "alpha": 0.95 #balance between losses
+    "alpha": 0.95, #balance between losses
+    "early_stopping_start": 50000,
 }
 # ---- DDP setup ----
 def setup_ddp():
@@ -61,14 +62,17 @@ def cleanup_ddp():
     dist.destroy_process_group()
 # ---- EARLY STOPPING CLASS ----
 class EarlyStopping:
-    def __init__(self, patience=15, min_delta=0.0):
+    def __init__(self, patience=15, min_delta=0.0,start_step=0):
         self.patience = patience
         self.min_delta = min_delta
         self.best_loss = float('inf')
         self.counter = 0
         self.stop = False
+        self.start_step = start_step
 
-    def step(self, val_loss):
+    def step(self, val_loss,global_step):
+        if global_step < self.start_step:
+            return False
         if val_loss < self.best_loss - self.min_delta:
             self.best_loss = val_loss
             self.counter = 0
@@ -109,7 +113,7 @@ def train():
         total_training_steps=config["max_steps"]
     )
 
-    early_stopping = EarlyStopping(patience=10, min_delta=1e-5)
+    early_stopping = EarlyStopping(patience=10, min_delta=1e-5,start_step=config["early_stopping_start"])
 
     model = DenseNet_with_global_cord(
         num_dense_blocks=config["num_dense_blocks"],
@@ -332,7 +336,7 @@ def train():
 
                 print(f"Step {global_step} | Val Loss (EMA): {avg_val:.6f}")
 
-                is_best = early_stopping.step(avg_val)
+                is_best = early_stopping.step(avg_val,global_step)
                 if is_best:
                     save_path = f"{config['save_dir']}/best_model.pth"
 

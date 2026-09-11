@@ -61,21 +61,21 @@ wvl (float):    emission wavelength (microns) [default: 0.6]
 NA (float):     numerical aperture [default: 1.4]
 """
 water_lens = {
-    'ni0': 1.33, # immersion medium RI design value
-    'ni': 1.33,  # immersion medium RI experimental value
-    'ns': 1.47,  # specimen refractive index
+    'ni0': 1.56, # immersion medium RI design value
+    'ni': 1.56,  # immersion medium RI experimental value
+    'ns': 1.35,  # specimen refractive index
     'tg': 0, # microns, coverslip thickness
     'tg0': 0 # microns, coverslip thickness design value
 }
-ex_lens = {**water_lens, 'NA': 0.4}
-ex_wvl = 0.488
-em_lens = {**water_lens, 'NA': 1.1}
-em_wvl = 0.525
+ex_lens = {**water_lens, 'NA': 0.28}
+ex_wvl = 0.638 
+em_lens = {**water_lens, 'NA': 0.62}
+em_wvl = 0.721 
 
 dxy = voxel_xy
 dz = voxel_z
-nx = 225
-nz = 255
+nx = 97
+nz = 161
 # mismatch between the focal point of the excitation beam
 # and the point source, along the propogation direction
 # of the excitation beam
@@ -148,7 +148,7 @@ Returns
 -------
     3-tuple of np.ndarrays:  ex_psf, em_psf, total_system_psf
 """
-ex_psf, em_psf, psf = psfm.tot_psf(nx=nx, nz=nz, dxy=dxy, dz=dz, pz=240*voxel_z,
+ex_psf, em_psf, psf = psfm.tot_psf(nx=nx, nz=nz, dxy=dxy, dz=dz, pz=700*voxel_z,
                                        x_offset=x_offset, z_offset=z_offset,
                                        ex_wvl = ex_wvl, em_wvl = em_wvl,
                                        ex_params=ex_lens, em_params=em_lens,

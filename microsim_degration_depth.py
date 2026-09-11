@@ -14,7 +14,32 @@ from microsim.schema.dimensions import Axis
 import napari
 import json
 from microsim.schema.space import ShapeScaleSpace, DownscaledSpace
+import argparse
+import os
+from skimage.measure import block_reduce
+# ==========================================================
+# COMMAND LINE ARGUMENT
+# ==========================================================
 
+parser = argparse.ArgumentParser(
+    description="Microsim degradation with optional sparse Z sampling"
+)
+
+parser.add_argument(
+    "--sampling",
+    type=str,
+    choices=["sparse", "none"],
+    default="sparse",
+    help="Sampling mode: 'sparse' = 4x Z downsampling, 'none' = no sampling"
+)
+
+args = parser.parse_args()
+
+sampling_mode = args.sampling
+
+print("=" * 60)
+print(f"Sampling mode: {sampling_mode}")
+print("=" * 60)
 # ==========================================================
 # LOAD NORMALIZED VOLUME
 # ==========================================================
@@ -28,27 +53,38 @@ z_size = 1000
 y_size = 733
 x_size = 1046
 with h5py.File(path, "r") as f:
-    print(f.keys())
 
-    gt = f["H"][
+    H = f["H"][
         0:0+z_size,
         0:0+y_size,
         0:0+x_size
-    ]
+    ].astype(np.float32)
+
+    E = f["E"][
+        0:0+z_size,
+        0:0+y_size,
+        0:0+x_size
+    ].astype(np.float32)
 
 
-print("GT shape:", gt.shape)
-print("range:", gt.min(), gt.max())
+print("H shape:", H.shape)
+print("H range:", H.min(), H.max())
+
+print("E shape:", E.shape)
+print("E range:", E.min(), E.max())
 
 voxel_xy = 0.896 # µm
 voxel_z  = 0.896     # µm
 
-gt = gt.astype(np.float32)
 # 1. PSF von PSFmodels
 import os
 
 psf_file = "depth_dependent_psfs.npy"
 param_file = "psf_params.json"
+dxy = voxel_xy
+dz = voxel_z
+nx = 60
+nz = 80
 
 if os.path.exists(psf_file) and os.path.exists(param_file):
 
@@ -140,7 +176,7 @@ else:
     water_lens = {
         'ni0': 1.56, # immersion medium RI design value
         'ni': 1.56,  # immersion medium RI experimental value
-        'ns': 1.47,  # specimen refractive index
+        'ns': 1.35,  # specimen refractive index
         'tg': 0, # microns, coverslip thickness
         'tg0': 0 # microns, coverslip thickness design value
     }
@@ -149,10 +185,6 @@ else:
     em_lens = {**water_lens, 'NA': 0.62}
     em_wvl = 0.721 
 
-    dxy = voxel_xy
-    dz = voxel_z
-    nx = 97
-    nz = 161
     # mismatch between the focal point of the excitation beam
     # and the point source, along the propogation direction
     # of the excitation beam
@@ -167,25 +199,71 @@ else:
     func = 'vectorial'
 
     # the main function
-    depths = np.linspace(0, z_size, 80)
+    depths = np.linspace(0, z_size, 150)
 
+
+    # ----------------------------------------------------------
+    # 1. DEFINE OVERSAMPLING PARAMETERS
+    # ----------------------------------------------------------
+    # The oversample factor defines how many fine sub-pixels 
+    # make up one real physical pixel along one axis.
+    # Must be an odd number to keep the PSF centered perfectly.
+    oversample_factor = 7 
+
+    # Calculate the fine resolution grid
+    fine_dxy = voxel_xy / oversample_factor
+    fine_dz  = voxel_z / oversample_factor
+
+    # Scale up the grid dimensions correspondingly
+    fine_nx = nx * oversample_factor
+    fine_nz = nz * oversample_factor
+
+    print(f"Original voxel size: Z={voxel_z:.3f}, XY={voxel_xy:.3f}")
+    print(f"Fine grid voxel size: Z={fine_dz:.3f}, XY={fine_dxy:.3f}")
+
+    # ----------------------------------------------------------
+    # 2. GENERATE AND BIN PSFs
+    # ----------------------------------------------------------
     psfs = []
 
     for depth in depths:
+        
+        # Step A: Compute the PSF on the highly resolved optical grid
+        # This captures all fine diffraction rings without aliasing
+        ex_psf, em_psf, fine_psf_depth = psfm.tot_psf(
+            nx=fine_nx, 
+            nz=fine_nz, 
+            dxy=fine_dxy, 
+            dz=fine_dz, 
+            pz=depth * voxel_z,
+            x_offset=x_offset, 
+            z_offset=z_offset,
+            ex_wvl=ex_wvl, 
+            em_wvl=em_wvl,
+            ex_params=ex_lens, 
+            em_params=em_lens,
+            psf_func=func
+        )
+        
+        # Step B: Physical camera pixel integration (Binning)
+        # We simulate the camera pixel area by summing up the fine sub-pixels
+        # block_size represents the physical dimensions of one coarse camera pixel
+        coarse_psf = block_reduce(
+            fine_psf_depth, 
+            block_size=(oversample_factor, oversample_factor, oversample_factor), 
+            func=np.sum
+        )
+        
+        # Step C: Normalize the PSF to ensure energy conservation
+        # The sum of all values in the PSF must be 1 so it doesn't artificially 
+        # brighten or darken the image during convolution.
+        coarse_psf = coarse_psf / coarse_psf.sum()
+        
+        psfs.append(coarse_psf)
 
-        ex_psf, em_psf, psf_depth = psfm.tot_psf(nx=nx, nz=nz, dxy=dxy, dz=dz, pz=depth*voxel_z,
-                                            x_offset=x_offset, z_offset=z_offset,
-                                            ex_wvl = ex_wvl, em_wvl = em_wvl,
-                                            ex_params=ex_lens, em_params=em_lens,
-                                            psf_func=func)
-
-        psf_depth /= psf_depth.sum()
-
-        psfs.append(psf_depth)
-    np.save(
-        "depth_dependent_psfs.npy",
-        psfs
-    )
+    # Save the final physically accurate PSFs
+    np.save("depth_dependent_psfs.npy", psfs)
+    print("Finished calculating and binning PSFs.")
     psf_params = {
         "dxy": dxy,
         "dz": dz,
@@ -200,193 +278,376 @@ else:
 
     with open("psf_params.json", "w") as f:
         json.dump(psf_params, f, indent=4)
-# 2. Optical blur
-optical = np.zeros_like(gt)
-z_max = gt.shape[0]
+# ==========================================================
+# VISUALIZE 3 SELECTED PSFs
+# ==========================================================
 
-print("Starte tiefenabhängige Faltung (dies kann einige Minuten dauern)...")
+plot_indices = [
+    0,
+    len(depths) // 2,
+    len(depths) - 1
+]
 
-for z in range(z_max):
-    # 1. Passende 3D-PSF für die aktuelle Tiefe z finden
-    idx = np.argmin(np.abs(depths - z))
-    psf_3d = psfs[idx]
-    
-    pz = psf_3d.shape[0]
-    half_pz = pz // 2
+for plot_idx in plot_indices:
 
-    # 2. Das Licht der aktuellen Schicht gt[z] breitet sich axial aus.
-    # Wir iterieren durch die Z-Ebenen der PSF und verteilen das gefaltete Licht.
-    for dz_psf in range(pz):
-        # Ziel-Schicht im Ausgabe-Volumen berechnen
-        # (dz_psf - half_pz) zentriert die PSF auf die aktuelle Schicht z
-        out_z = z + (dz_psf - half_pz)
-        
-        # Nur aufaddieren, wenn wir uns innerhalb der Volumengrenzen befinden
-        if 0 <= out_z < z_max:
-            # 2D-Faltung der Objekt-Schicht mit der aktuellen PSF-Schicht
-            blur_contribution = fftconvolve(
-                gt[z],
-                psf_3d[dz_psf],
-                mode="same"
-            )
-            # Auf die Zielschicht akkumulieren
-            optical[out_z] += blur_contribution
+    psf = psfs[plot_idx]
+    depth = depths[plot_idx]
 
-    # Kurzer Fortschritts-Tracker
-    if (z + 1) % 10 == 0:
-        print(f"Schicht {z+1}/{z_max} verarbeitet...")
+    # depth is currently in voxel units
+    depth_um = depth * voxel_z
 
-print("Faltung abgeschlossen.")
-#help dont know what the hell
-truth_space = ShapeScaleSpace(
-    shape=gt.shape,
-    scale=(voxel_z,voxel_xy,voxel_xy)
-)
-optical = xr.DataArray(
-    optical[np.newaxis],
-    dims=[Axis.C, Axis.Z, Axis.Y, Axis.X],
-    coords={Axis.C: ["FITC"]},
-)
+    fig, ax = plt.subplots(1, 2, figsize=(12, 5))
 
-optical.attrs["space"] = truth_space
+    # ------------------------------------------------------
+    # XY
+    # ------------------------------------------------------
+    ax[0].imshow(
+        psf[psf.shape[0] // 2],
+        norm=PowerNorm(0.4),
+        extent=[
+            -nx // 2 * dxy,
+             nx // 2 * dxy,
+            -nx // 2 * dxy,
+             nx // 2 * dxy
+        ]
+    )
 
-# 3. LSFM voxel anisotropy
-space = DownscaledSpace(
-    reference=truth_space,
-    downscale=(4, 1, 1)
-)
+    ax[0].set_title(
+        f"PSF - XY | depth = {depth_um:.1f} µm"
+    )
+    ax[0].set_xlabel("X [µm]")
+    ax[0].set_ylabel("Y [µm]")
 
-sampled = space.rescale(optical)
+    # ------------------------------------------------------
+    # XZ
+    # ------------------------------------------------------
+    ax[1].imshow(
+        psf[:, psf.shape[1] // 2],
+        norm=PowerNorm(0.4),
+        aspect="auto",
+        extent=[
+            -nx // 2 * dxy,
+             nx // 2 * dxy,
+            -nz // 2 * dz,
+             nz // 2 * dz
+        ]
+    )
 
-sampled = sampled / sampled.max() #renormalized 
+    ax[1].set_title(
+        f"PSF - XZ | depth = {depth_um:.1f} µm"
+    )
+    ax[1].set_xlabel("X [µm]")
+    ax[1].set_ylabel("Z [µm]")
+
+    plt.tight_layout()
+    plt.show()
+# ==========================================================
+# FUNCTION: DEPTH-DEPENDENT OPTICAL BLUR
+# ==========================================================
+
+def apply_optical_blur(gt, psfs, depths):
+
+    optical = np.zeros_like(gt)
+
+    z_max = gt.shape[0]
+
+    print("Starting depth-dependent convolution...")
+
+    for z in range(z_max):
+
+        # Find nearest PSF
+        idx = np.argmin(np.abs(depths - z))
+
+        psf_3d = psfs[idx]
+
+        pz = psf_3d.shape[0]
+        half_pz = pz // 2
+
+        for dz_psf in range(pz):
+
+            out_z = z + (dz_psf - half_pz)
+
+            if 0 <= out_z < z_max:
+
+                blur_contribution = fftconvolve(
+                    gt[z],
+                    psf_3d[dz_psf],
+                    mode="same"
+                )
+
+                optical[out_z] += blur_contribution
+
+        if (z + 1) % 10 == 0:
+            print(f"  {z + 1}/{z_max}")
+
+    print("Optical blur finished.")
+
+    return optical
+
+# ==========================================================
+# FUNCTION: ANISOTROPIC SAMPLING
+# ==========================================================
+
+def apply_sampling(optical, voxel_z, voxel_xy, sampling_mode):
+
+    truth_space = ShapeScaleSpace(
+        shape=optical.shape,
+        scale=(voxel_z, voxel_xy, voxel_xy)
+    )
+
+    optical_xr = xr.DataArray(
+        optical[np.newaxis],
+        dims=[Axis.C, Axis.Z, Axis.Y, Axis.X],
+        coords={Axis.C: ["channel"]},
+    )
+
+    optical_xr.attrs["space"] = truth_space
+
+    if sampling_mode == "none":
+
+        print("No sparse sampling applied.")
+
+        sampled = optical_xr
+
+    elif sampling_mode == "sparse":
+
+        print("Applying sparse Z sampling: downscale=(4, 1, 1)")
+
+        space = DownscaledSpace(
+            reference=truth_space,
+            downscale=(4, 1, 1)
+        )
+
+        sampled = space.rescale(optical_xr)
+
+        sampled = sampled / 4 #get back to [0,1]
+    return sampled
 
 
-# 4. Camera
+
+# ==========================================================
+# FUNCTION: CAMERA
+# ==========================================================
+
 camera = ms.CameraCCD(
     read_noise=1.0,
     dark_current=0.01
 )
 
-measurement = camera.render(
-    sampled*2000,
-    exposure_ms=100
-)
-degraded = np.asarray(
-    measurement.squeeze()
-)
-print(
-    "degraded:",
-    degraded.shape,
-)
+def apply_camera(sampled, photon_scale):
+
+    EXPOSURE_MS = 100
+
+    measurement = camera.render(
+        sampled * photon_scale,
+        exposure_ms=EXPOSURE_MS,
+        add_poisson=True
+    )
+
+    camera_output = np.asarray(measurement.squeeze())
+
+    # Reverse camera math
+    exposure_s = EXPOSURE_MS / 1000.0
+
+    degraded = camera_output.astype(np.float32) - camera.offset
+    degraded *= camera.adc_gain
+    degraded /= (photon_scale * exposure_s)
+    
+    degraded = np.clip(degraded, 0, 1)
+
+    return degraded
+
 # ==========================================================
-# SAVE ALL STAGES FOR VISUALIZATION
+# PROCESS ONE CHANNEL
 # ==========================================================
 
-gt_stage = gt
+def simulate_channel(name, gt):
 
-optical_stage = optical.squeeze().values
-
-sampled_stage = sampled.squeeze().values
-
-camera_stage = degraded
-
-stages = [
-    ("Ground Truth", gt_stage),
-    ("Optical Blur", optical_stage),
-    ("Anisotropic Sampling", sampled_stage),
-    ("Camera Noise", camera_stage),
-]
-fig, axes = plt.subplots(2, 4, figsize=(18,8))
-
-for name, vol in stages:
+    print("\n" + "=" * 60)
+    print(f"SIMULATING CHANNEL: {name}")
+    print("=" * 60)
     print(
-        name,
-        vol.shape,
-        vol.dtype,
-        vol.min(),
-        vol.max()
+        f"GT       | min={gt.min():.6f} | "
+        f"max={gt.max():.6f} | "
+        f"mean={gt.mean():.6f}"
+    )
+    # ------------------------------------------------------
+    # 1. Optical blur
+    # ------------------------------------------------------
+
+    optical = apply_optical_blur(
+        gt,
+        psfs,
+        depths
+    )
+    print(
+        f"Optical  | min={optical.min():.6f} | "
+        f"max={optical.max():.6f} | "
+        f"mean={optical.mean():.6f}"
     )
 
-for col, (title, vol) in enumerate(stages):
+    # ------------------------------------------------------
+    # 2. Anisotropic sampling
+    # ------------------------------------------------------
 
-    z = vol.shape[0] // 2
-    y = vol.shape[1] // 2
+    sampled = apply_sampling(
+        optical,
+        voxel_z,
+        voxel_xy,
+        sampling_mode
+    )
+    print(
+        f"Sampled  | min={sampled.min().item():.6f} | "
+        f"max={sampled.max().item():.6f} | "
+        f"mean={sampled.mean().item():.6f}"
+    )
+    # ------------------------------------------------------
+    # 3. Camera noise
+    # ------------------------------------------------------
+    photon_scale=2000
+    measurement = apply_camera(sampled,photon_scale)
+    degraded = np.asarray(
+        measurement.squeeze()
+    )
+    print(
+        f"Camera   | min={degraded.min():.6f} | "
+        f"max={degraded.max():.6f} | "
+        f"mean={degraded.mean():.6f}"
+    )
+    print(f"{name} results:")
+    print("  GT:       ", gt.shape, gt.min(), gt.max())
+    print("  Optical:  ", optical.shape, optical.min(), optical.max())
+    print("  Sampled:  ", sampled.shape, sampled.min(), sampled.max())
+    print("  Camera:   ", degraded.shape, degraded.min(), degraded.max())
 
-    axes[0, col].imshow(
-    vol[z],
-    cmap="gray",
+    return {
+        "gt": gt,
+        "optical": optical,
+        "sampled": sampled.squeeze().values,
+        "degraded": degraded
+    }
+# ==========================================================
+# RUN H AND E
+# ==========================================================
+
+results_H = simulate_channel(
+    "H",
+    H
 )
-    axes[0, col].set_title(title)
-    axes[0, col].axis("off")
 
-    axes[1, col].imshow(
-        vol[:, y, :],
-        cmap="gray",
-        aspect="auto",
-    )
-    axes[1, col].axis("off")
+results_E = simulate_channel(
+    "E",
+    E
+)
+# ==========================================================
+# VISUALIZATION
+# ==========================================================
 
-axes[0,0].set_ylabel("XY")
-axes[1,0].set_ylabel("XZ")
+stages_H = [
+    ("H Ground Truth", results_H["gt"]),
+    ("H Optical Blur", results_H["optical"]),
+    ("H Sampling", results_H["sampled"]),
+    ("H Camera", results_H["degraded"]),
+]
+
+stages_E = [
+    ("E Ground Truth", results_E["gt"]),
+    ("E Optical Blur", results_E["optical"]),
+    ("E Sampling", results_E["sampled"]),
+    ("E Camera", results_E["degraded"]),
+]
+
+
+fig, axes = plt.subplots(
+    4,
+    4,
+    figsize=(18, 16)
+)
+
+
+for row, stages in enumerate([stages_H, stages_E]):
+
+    for col, (title, vol) in enumerate(stages):
+
+        z = vol.shape[0] // 2
+        y = vol.shape[1] // 2
+
+        # XY
+        axes[row * 2, col].imshow(
+            vol[z],
+            cmap="gray"
+        )
+
+        axes[row * 2, col].set_title(title)
+        axes[row * 2, col].axis("off")
+
+        # XZ
+        axes[row * 2 + 1, col].imshow(
+            vol[:, y, :],
+            cmap="gray",
+            aspect="auto"
+        )
+
+        axes[row * 2 + 1, col].axis("off")
+
+
+axes[0, 0].set_ylabel("H\nXY")
+axes[1, 0].set_ylabel("H\nXZ")
+axes[2, 0].set_ylabel("E\nXY")
+axes[3, 0].set_ylabel("E\nXZ")
 
 plt.tight_layout()
 plt.show()
 # ==========================================================
-# SAVE SIMULATION RESULTS
+# SAVE RESULTS
 # ==========================================================
+if sampling_mode == "sparse":
+    sampling_suffix = "sparse"
+else:
+    sampling_suffix = "no_sparse"
 
-output_path = "c002_B_subvol_006_simulation_results.h5"
+output_path = (
+    f"c002_B_subvol_006_simulation_results_{sampling_suffix}.h5"
+)
+
 
 with h5py.File(output_path, "w") as f:
 
-    f.create_dataset(
-        "ground_truth",
-        data=gt,
-        compression="gzip",
-        compression_opts=4
-    )
+    # ------------------------------
+    # H
+    # ------------------------------
+
 
     f.create_dataset(
-        "optical_blur",
-        data=optical_stage,
+        "H",
+        data=results_H["degraded"],
         compression="gzip",
-        compression_opts=4
+        compression_opts=3
     )
+
+    # ------------------------------
+    # E
+    # ------------------------------
 
     f.create_dataset(
-        "anisotropic_sampling",
-        data=sampled_stage,
+        "E",
+        data=results_E["degraded"],
         compression="gzip",
-        compression_opts=4
+        compression_opts=3
     )
 
-    f.create_dataset(
-        "camera_noise",
-        data=camera_stage,
-        compression="gzip",
-        compression_opts=4
-    )
+    # ------------------------------
+    # Metadata
+    # ------------------------------
 
-    # Metadaten
     f.attrs["voxel_xy_um"] = voxel_xy
     f.attrs["voxel_z_um"] = voxel_z
-    f.attrs["description"] = "Microsim degradation pipeline"
+    f.attrs["sampling_mode"] = sampling_mode
+    f.attrs["description"] = (
+        "Microsim depth-dependent degradation "
+        "for H and E channels"
+    )
 
 
-print(f"Saved simulation results to: {output_path}")
-viewer = napari.Viewer()
+print(f"\nSaved simulation results to: {output_path}")
 
-viewer.add_image(
-    gt,
-    name="Normalized GT",
-    colormap="gray"
-)
-
-
-viewer.add_image(
-    degraded,
-    name="Microsim degradation",
-    colormap="gray"
-)
-
-napari.run()

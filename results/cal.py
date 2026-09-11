@@ -1,7 +1,7 @@
+
+import numpy as np
 import pandas as pd
-from scipy.stats import wilcoxon, shapiro
-from scipy.stats import rankdata
-from scipy.stats import mannwhitneyu
+from scipy.stats import wilcoxon, shapiro, rankdata, mannwhitneyu, bootstrap
 
 # ==========================================================
 # LOAD DATA
@@ -166,36 +166,34 @@ print("======================================")
 
 
 # ==========================================================
-# WILCOXON + RBC
+# WILCOXON + RBC + BOOTSTRAP CI
 # ==========================================================
 
 results = []
 
-
-print("\nWilcoxon Signed-Rank Test")
-print("="*110)
+print("\nStatistical Tests & Bootstrap CI")
+print("="*140)
 
 print(
     f"{'Metric':15s}"
     f"{'Median diff':>14s}"
     f"{'Mean diff':>14s}"
-    f"{'W':>12s}"
-    f"{'Wilcoxon p':>15s}"
+    f"{'95% CI (Median)':>22s}"
+    f"{'W':>10s}"
+    f"{'Wilcox p':>12s}"
     f"{'RBC':>10s}"
-    f"{'MW p':>15s}"
-    f"{'Shapiro p':>15s}"
+    f"{'MW p':>12s}"
+    f"{'Shapiro p':>12s}"
 )
 
-print("-"*110)
-
-
+print("-" * 140)
 
 for metric in metrics:
 
     local = local_patient[metric]
     global_ = global_patient[metric]
 
-    # all paired differences
+    # All paired differences
     diff_all = global_ - local
 
     # Wilcoxon
@@ -205,40 +203,55 @@ for metric in metrics:
         alternative="two-sided"
     )
 
-    # remove zeros for RBC
+    # RBC Calculation
     diff = diff_all[diff_all != 0]
-
     n = len(diff)
-
-    ranks = rankdata(abs(diff))
-
-    W_plus = ranks[diff.values > 0].sum()
-    W_minus = ranks[diff.values < 0].sum()
-
-    rbc = (W_plus - W_minus) / (W_plus + W_minus)
+    
+    if n > 0:
+        ranks = rankdata(abs(diff))
+        W_plus = ranks[diff.values > 0].sum()
+        W_minus = ranks[diff.values < 0].sum()
+        rbc = (W_plus - W_minus) / (W_plus + W_minus)
+    else:
+        rbc = 0.0
 
     shapiro_p = shapiro(diff_all).pvalue
-    # ======================================================
-    # UNPAIRED TEST (Mann-Whitney U)
-    # ======================================================
 
+    # Unpaired Test (Mann-Whitney U)
     U, p_unpaired = mannwhitneyu(
         global_,
         local,
         alternative="two-sided"
     )
 
+    # ------------------------------------------------------
+    # BOOTSTRAP 95% CI FOR MEAN DIFFERENCE
+    # ------------------------------------------------------
+    # We pass diff_all as a tuple (diff_all,) to SciPy
+    boot_res = bootstrap(
+        (diff_all,), 
+        np.median, 
+        confidence_level=0.95, 
+        random_state=42, 
+        method='BCa'
+    )
+    ci_low = boot_res.confidence_interval.low
+    ci_high = boot_res.confidence_interval.high
+
+    # Format CI string for printing
+    ci_str = f"[{ci_low:>7.6f}, {ci_high:>7.6f}]"
+
     print(
         f"{metric:15s}"
         f"{diff_all.median():14.6f}"
         f"{diff_all.mean():14.6f}"
-        f"{W:12.3f}"
-        f"{p:15.3e}"
-        f"{rbc:12.3f}"
-        f"{p_unpaired:15.3e}"
-        f"{shapiro_p:15.3e}"
+        f"{ci_str:>22s}"
+        f"{W:10.3f}"
+        f"{p:12.3e}"
+        f"{rbc:10.3f}"
+        f"{p_unpaired:12.3e}"
+        f"{shapiro_p:12.3e}"
     )
-
 
     results.append(
         {
@@ -246,14 +259,14 @@ for metric in metrics:
             "n_patients": len(common_patients),
             "median_difference": diff_all.median(),
             "mean_difference": diff_all.mean(),
+            "median_diff_95CI_low": ci_low,
+            "median_diff_95CI_high": ci_high,
             "wilcoxon_W": W,
             "p_value": p,
             "RBC": rbc,
             "shapiro_difference_p": shapiro_p
         }
     )
-
-
 
 # ==========================================================
 # SAVE RESULTS
@@ -262,10 +275,9 @@ for metric in metrics:
 results_df = pd.DataFrame(results)
 
 results_df.to_csv(
-    "wilcoxon_patient_level_results.csv",
+    "statistical_patient_level_results.csv",
     index=False
 )
 
-
 print("\nSaved:")
-print("wilcoxon_patient_level_results.csv")
+print("statistical_patient_level_results.csv")

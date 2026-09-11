@@ -18,6 +18,7 @@ from tqdm import tqdm
 from collections import defaultdict
 from skimage.metrics import structural_similarity as ssim
 from scipy.ndimage import gaussian_laplace
+import time
 
 # ==========================================
 # 1. METRIC ABSTRACTIONS
@@ -35,7 +36,7 @@ def initialize_metrics():
         "hfen_sum_sq_gt": 0.0
     }
 
-def update_metrics(acc, gt_halo_chunk, pred_halo_chunk, valid_start, valid_end, sigma=1.5):
+def update_metrics(acc, gt_halo_chunk, gt_lap,pred_halo_chunk, valid_start, valid_end, sigma=1.5, profile=False):
     """
     Updates the metric accumulators for a single prediction chunk against the GT chunk.
     Math and halo logic remain exactly identical to the original implementation.
@@ -45,35 +46,49 @@ def update_metrics(acc, gt_halo_chunk, pred_halo_chunk, valid_start, valid_end, 
     pred_normal = pred_halo_chunk[valid_start:valid_end]
 
     # --- PSNR UPDATE ---
+    t0 = time.perf_counter()
     diff = gt_normal - pred_normal
     acc["psnr_sum_sq_err"] += np.sum(diff * diff, dtype=np.float64)
     acc["psnr_total_pixels"] += gt_normal.size
+    t1 = time.perf_counter()
+
+    if profile:
+        print(f"   PSNR calculation:     {t1-t0:.3f} s")
 
     # --- SSIM UPDATE ---
     # SSIM is evaluated slice-by-slice along the Z-axis of the normal chunk
+    t0 = time.perf_counter()
     for i in range(gt_normal.shape[0]):
         acc["ssim_sum"] += ssim(gt_normal[i], pred_normal[i], data_range=1)
+    t1 = time.perf_counter()
+
+    if profile:
+        print(f"   SSIM calculation:     {t1-t0:.3f} s")
 
     # --- HFEN UPDATE ---
     # Apply 3D Laplacian of Gaussian on the full haloed chunk
-    gt_lap = gaussian_laplace(
-        gt_halo_chunk,
-        sigma=sigma,
-        mode="reflect"
-    )
-
+    t0 = time.perf_counter()
     pred_lap = gaussian_laplace(
         pred_halo_chunk,
         sigma=sigma,
         mode="reflect"
     )
+    t1 = time.perf_counter()
+
+    if profile:
+        print(f"   Pred gaussian_laplace: {t1-t0:.3f} s")
 
     # Extract only the valid central region from the filtered chunk
+    t0 = time.perf_counter()
     gt_valid = gt_lap[valid_start:valid_end]
     pred_valid = pred_lap[valid_start:valid_end]
 
     acc["hfen_sum_sq_diff"] += np.sum((gt_valid - pred_valid) ** 2, dtype=np.float64)
     acc["hfen_sum_sq_gt"] += np.sum(gt_valid ** 2, dtype=np.float64)
+    t1 = time.perf_counter()
+
+    if profile:
+        print(f"   HFEN accumulation:    {t1-t0:.3f} s")
 
 def finalize_metrics(acc, Z):
     """
@@ -184,38 +199,86 @@ def main():
             # ==========================================
             for z_start in tqdm(range(0, Z, args.chunk_z), desc=f"Processing {volume_id}", leave=False):
                 z_end = min(Z, z_start + args.chunk_z)
-
+                profile = (z_start == 0)
+                if profile:
+                    print("\n" + "=" * 70)
+                    print("TIMING FIRST CHUNK")
+                    print("=" * 70)
+                chunk_total_start = time.perf_counter()
                 # Calculate read boundaries for the HALO chunk
                 read_start = max(0, z_start - halo)
                 read_end = min(Z, z_end + halo)
 
                 # Read GT halo chunk ONCE per Z-chunk block
+                t0 = time.perf_counter()
                 gt_halo_chunk = np.asarray(gt_ds[read_start:read_end], dtype=np.float32)
-                
+                t1 = time.perf_counter()
+                if profile:
+                    print(f"1. Read GT:              {t1-t0:.3f} s")
+                t0 = time.perf_counter()
+                gt_lap = gaussian_laplace(
+                        gt_halo_chunk,
+                        sigma=sigma,
+                        mode="reflect"
+                    )
+                t1 = time.perf_counter()
+
+                if profile:
+                    print(f"2. GT gaussian_laplace:  {t1-t0:.3f} s")
+              
                 valid_start = z_start - read_start
                 valid_end = valid_start + (z_end - z_start)
 
                 # Process all prediction files for this specific Z-chunk
                 for volume_path, pred_ds in pred_datasets.items():
+                    if profile:
+                        print(f"\n--- Prediction: {volume_path.name} ---")
+                    prediction_total_start = time.perf_counter()
                     # Read corresponding prediction halo chunk
+                    t0 = time.perf_counter()
                     pred_halo_chunk = np.asarray(pred_ds[read_start:read_end], dtype=np.float32)
-                    
+                    t1 = time.perf_counter()
+
+                    if profile:
+                        print(f"3. Read prediction:      {t1-t0:.3f} s")
                     # Update metrics for this specific prediction
+                    t0 = time.perf_counter()
                     update_metrics(
                         accumulators[volume_path], 
                         gt_halo_chunk, 
+                        gt_lap, 
                         pred_halo_chunk, 
                         valid_start, 
                         valid_end, 
-                        sigma=sigma
+                        sigma=sigma,
+                        profile=profile
                     )
-                    
+                    t1 = time.perf_counter()
+
+                    if profile:
+                        print(f"4. update_metrics:       {t1-t0:.3f} s")                   
                     # Release prediction chunk from memory immediately
                     del pred_halo_chunk
-                    
+                    prediction_total_end = time.perf_counter()
+
+                    if profile:
+                        print(
+                            f"   Total prediction:     "
+                            f"{prediction_total_end-prediction_total_start:.3f} s"
+                        )
+
                 # Release GT chunk from memory before loading the next one
                 del gt_halo_chunk
+                del gt_lap
+                chunk_total_end = time.perf_counter()
 
+                if profile:
+                    print("\n" + "-" * 70)
+                    print(
+                        f"TOTAL FIRST CHUNK: "
+                        f"{chunk_total_end-chunk_total_start:.3f} s"
+                    )
+                    print("=" * 70 + "\n")
             # ==========================================
             # 3. FINALIZE METRICS & CLOSE HANDLES
             # ==========================================
@@ -248,4 +311,4 @@ def main():
 
 if __name__ == "__main__":
     main()
-#python evaluate_metrics.py --with_cord --folder "/media/rishabh/Extreme SSD/XU2024/test/reconstruction"
+#python calculate_mousebrain.py --with_cord --folder "/media/rishabh/Extreme SSD/XU2024/test/reconstruction"

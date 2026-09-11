@@ -441,3 +441,48 @@ Image.fromarray(img).save(f"{name}.png")
 print(f"Gespeichert: {name}.png")
 
 
+
+from PIL import Image
+import re
+
+# =====================================================
+# ANPASSEN
+volume_name = "c002_B_subvol_006_degraded_inpainting"
+# =====================================================
+
+# Aktueller Slice
+z = viewer.dims.current_step[0]
+
+# Ursprüngliche Sichtbarkeit merken
+original_visibility = {layer: layer.visible for layer in viewer.layers}
+
+for layer in viewer.layers:
+
+    # Nur Image-Layer bearbeiten
+    if not hasattr(layer, "colormap"):
+        continue
+
+    # Layername für Dateinamen säubern
+    safe_layer_name = re.sub(r'[^a-zA-Z0-9_-]', '_', layer.name)
+
+    # Dateiname zusammensetzen
+    name = f"{volume_name}_z{z}_{safe_layer_name}"
+
+    # Alle Layer ausblenden
+    for l in viewer.layers:
+        l.visible = False
+
+    # Nur aktuelles Layer anzeigen
+    layer.visible = True
+
+    # -------------------------
+    # Farbversion
+    # -------------------------
+    img = viewer.export_figure()
+    Image.fromarray(img).save(f"{name}.png")
+
+
+    print(f"Gespeichert: {name}.png")
+
+print("Fertig.")
+

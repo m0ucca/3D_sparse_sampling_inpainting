@@ -15,6 +15,8 @@ import napari
 import json
 from microsim.schema.space import ShapeScaleSpace, DownscaledSpace
 import tifffile
+from scipy.ndimage import gaussian_filter
+from skimage.measure import block_reduce
 # ==========================================================
 # LOAD NORMALIZED VOLUME
 # ==========================================================
@@ -23,27 +25,36 @@ path = "/home/rishabh/Desktop/real_data/20260723072207/20250822_Lung6㎜_BA-ANP_
 img = tifffile.imread(path)
 
 channel_1 = img[:, 0, :, :]
-z_size = 128
-y_size = 1000
-x_size = 1000
+z_size = 64
+y_size = 500
+x_size = 500
 
 gt = channel_1[
     0:0+z_size,
-    400:400+y_size,
-    500:500+x_size
+    700:700+y_size,
+    1000:1000+x_size
 ]
 comp=channel_1[
-    121:121+z_size,
-    400:400+y_size,
-    500:500+x_size
+    185:185+z_size,
+    700:700+y_size,
+    1000:1000+x_size
 ]
-p_low = np.percentile(gt, 0.5)
-p_high = np.percentile(gt, 99.5)
+combined = np.concatenate([
+    gt.ravel(),
+    comp.ravel()
+])
+
+p_low = np.percentile(combined, 0.5)
+p_high = np.percentile(combined, 99.5)
+
+print("Combined percentile:", p_low, p_high)
 
 gt = np.clip(gt, p_low, p_high)
 gt = (gt - p_low) / (p_high - p_low)
+
 comp = np.clip(comp, p_low, p_high)
 comp = (comp - p_low) / (p_high - p_low)
+
 gt = gt.astype(np.float32)
 comp = comp.astype(np.float32)
 print("Percentile:", p_low, p_high)
@@ -135,16 +146,17 @@ Returns
     3-tuple of np.ndarrays:  ex_psf, em_psf, total_system_psf
 """
 water_lens = {
-    'ni0': 1.52, # immersion medium RI design value
-    'ni': 1.52,  # immersion medium RI experimental value
-    'ns': 1.40,  # specimen refractive index
-    'tg': 0, # microns, coverslip thickness
-    'tg0': 0 # microns, coverslip thickness design value
+    'ni0': 1.52, # immersion medium RI design value 1.52
+    'ni': 1.52,  # immersion medium RI experimental value 1.52
+    'ns': 1.35,  # specimen refractive index 1.35
+    'tg': 0, # microns, coverslip thickness 0
+    'tg0': 0 # microns, coverslip thickness design value 0 
 }
-ex_lens = {**water_lens, 'NA': 0.007}
-ex_wvl = 0.561
-em_lens = {**water_lens, 'NA': 0.01}
-em_wvl = 0.692
+
+ex_lens = {**water_lens, 'NA': 0.1}#0.007
+em_lens = {**water_lens, 'NA': 0.15}#0.01
+ex_wvl = 0.561 #0.561
+em_wvl = 0.692 #0.692
 
 dxy = voxel_xy
 dz = voxel_z
@@ -164,21 +176,70 @@ z_offset = 0
 func = 'vectorial'
 
 # the main function
-depths = np.linspace(121, 121+z_size, 24)
+depths = np.linspace(185, 185+z_size, 24)
+#scattering factor that is new and added by me
+scattering_factor = 0
+psfs = []
 
+# ----------------------------------------------------------
+# 1. DEFINE OVERSAMPLING PARAMETERS
+# ----------------------------------------------------------
+# The oversample factor defines how many fine sub-pixels 
+# make up one real physical pixel along one axis.
+# Must be an odd number to keep the PSF centered perfectly.
+oversample_factor = 7 
+
+# Calculate the fine resolution grid
+fine_dxy = voxel_xy / oversample_factor
+fine_dz  = voxel_z / oversample_factor
+
+# Scale up the grid dimensions correspondingly
+fine_nx = nx * oversample_factor
+fine_nz = nz * oversample_factor
+
+print(f"Original voxel size: Z={voxel_z:.3f}, XY={voxel_xy:.3f}")
+print(f"Fine grid voxel size: Z={fine_dz:.3f}, XY={fine_dxy:.3f}")
+
+# ----------------------------------------------------------
+# 2. GENERATE AND BIN PSFs
+# ----------------------------------------------------------
 psfs = []
 
 for depth in depths:
+    
+    # Step A: Compute the PSF on the highly resolved optical grid
+    # This captures all fine diffraction rings without aliasing
+    ex_psf, em_psf, fine_psf_depth = psfm.tot_psf(
+        nx=fine_nx, 
+        nz=fine_nz, 
+        dxy=fine_dxy, 
+        dz=fine_dz, 
+        pz=depth * voxel_z,
+        x_offset=x_offset, 
+        z_offset=z_offset,
+        ex_wvl=ex_wvl, 
+        em_wvl=em_wvl,
+        ex_params=ex_lens, 
+        em_params=em_lens,
+        psf_func=func
+    )
+    
+    # Step B: Physical camera pixel integration (Binning)
+    # We simulate the camera pixel area by summing up the fine sub-pixels
+    # block_size represents the physical dimensions of one coarse camera pixel
+    coarse_psf = block_reduce(
+        fine_psf_depth, 
+        block_size=(oversample_factor, oversample_factor, oversample_factor), 
+        func=np.sum
+    )
+    
+    # Step C: Normalize the PSF to ensure energy conservation
+    # The sum of all values in the PSF must be 1 so it doesn't artificially 
+    # brighten or darken the image during convolution.
+    coarse_psf = coarse_psf / coarse_psf.sum()
+    
+    psfs.append(coarse_psf)
 
-    ex_psf, em_psf, psf_depth = psfm.tot_psf(nx=nx, nz=nz, dxy=dxy, dz=dz, pz=depth*voxel_z,
-                                        x_offset=x_offset, z_offset=z_offset,
-                                        ex_wvl = ex_wvl, em_wvl = em_wvl,
-                                        ex_params=ex_lens, em_params=em_lens,
-                                        psf_func=func)
-
-    psf_depth /= psf_depth.sum()
-
-    psfs.append(psf_depth)
 
 # 2. Optical blur
 optical = np.zeros_like(gt)
@@ -188,7 +249,7 @@ print("Starte tiefenabhängige Faltung (dies kann einige Minuten dauern)...")
 print(len(psfs))
 for z in range(z_max):
     # 1. Passende 3D-PSF für die aktuelle Tiefe z finden
-    idx = np.argmin(np.abs((depths-121) - z))
+    idx = np.argmin(np.abs((depths-185) - z))
     print(idx)
     psf_3d = psfs[idx]
     
@@ -210,6 +271,11 @@ for z in range(z_max):
                 psf_3d[dz_psf],
                 mode="same"
             )
+            # Je tiefer die Schicht (out_z), desto stärker der Blur
+            sigma = out_z * scattering_factor
+            
+            if sigma > 0:
+                blur_contribution = gaussian_filter(blur_contribution, sigma=sigma)
             # Auf die Zielschicht akkumulieren
             optical[out_z] += blur_contribution
 
@@ -293,7 +359,7 @@ for name, vol in stages:
 
 for col, (title, vol) in enumerate(stages):
 
-    z = vol.shape[0] // 2
+    z = vol.shape[0] -1
     y = vol.shape[1] // 2
 
     axes[0, col].imshow(

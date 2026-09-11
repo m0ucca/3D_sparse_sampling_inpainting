@@ -7,7 +7,7 @@ from matplotlib.patches import Patch
 # ==========================================================
 # LOAD DATA
 # ==========================================================
-overlap=10
+overlap=0
 df_interp_linear = pd.read_parquet(
     f"results_interpolation_overlap_{overlap}.parquet"
 )

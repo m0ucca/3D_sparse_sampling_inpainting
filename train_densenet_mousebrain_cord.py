@@ -32,7 +32,7 @@ config = {
     "accum_steps" : 2,
     "channels": "image",
     "n_heads": 4, 
-    "max_steps": 150000, # max micro steps, loss update only every accum steps 
+    "max_steps": 300000, # max micro steps, loss update only every accum steps 
     "val_interval": 500, # countet in global steps 
     "save_interval": 1000, # countet in global steps 
     "num_val_batches": 1000,
@@ -415,6 +415,6 @@ if __name__ == "__main__":
 
 # run with tmux:
 #tmux 
-#torchrun --nproc_per_node=2 train_densenet_mousebrain.py
+#torchrun --nproc_per_node=2 train_densenet_mousebrain_cord.py
 
 #add the end pkill -f wandb if used tmux

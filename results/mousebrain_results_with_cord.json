@@ -1,0 +1,14 @@
+[
+    {
+        "volume": "M271_MoE_P620_reconstruction_global_with_cord",
+        "PSNR": 32.4066015910048,
+        "SSIM": 0.953537433350482,
+        "HFEN": 0.5325022219203503
+    },
+    {
+        "volume": "M271_MoE_P620_reconstruction_local_with_cord",
+        "PSNR": 32.512697092860215,
+        "SSIM": 0.954533772289514,
+        "HFEN": 0.5277642652744376
+    }
+]
