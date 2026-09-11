@@ -348,7 +348,7 @@ def main():
 
     parser.add_argument(
         "--output_dir",
-        default="./results"
+        default="/home/rishabh/Desktop/3D_sparse_sampling_inpainting/results"
     )
 
     parser.add_argument(

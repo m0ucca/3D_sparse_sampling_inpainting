@@ -84,7 +84,7 @@ def main():
     parser = argparse.ArgumentParser()
 
     parser.add_argument("--model_path_local",
-                        default="/home/rishabh/Desktop/3D_sparse_sampling_inpainting/densenet_exps_new/best_model.pth")
+                        default="/home/rishabh/Desktop/3D_sparse_sampling_inpainting/densenet_exps_new_val_500/best_model.pth")
     parser.add_argument("--model_path_global",
                         default="/home/rishabh/Desktop/3D_sparse_sampling_inpainting/densenet_with_global_exps_new/best_model.pth")
 

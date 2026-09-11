@@ -86,7 +86,7 @@ def run_model(model, patch, g_vol):
     """
     Runs inference for a single patch.
     """
-    patch = torch.from_numpy(patch).float()
+    patch = torch.from_numpy(patch).float().to(device)
 
     if patch.ndim == 3:
         # (Z,Y,X) -> (1,1,Z,Y,X)
@@ -342,7 +342,7 @@ def main():
                                 lz:lz+dz,
                                 ly:ly+dy,
                                 lx:lx+dx
-                            ]
+                            ][None, ...]
 
                         # Run inference
                         if args.with_cord:
