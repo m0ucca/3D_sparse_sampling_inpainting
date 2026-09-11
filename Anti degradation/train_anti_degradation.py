@@ -20,9 +20,9 @@ from torch.utils.data import DataLoader
 from tqdm import tqdm
 
 import wandb
-from src.dataloader_anti_degradation import load_and_process_data
-from src.ema import EMA
-from src.model_densenet import DenseNet_with_global
+from dataloader_anti_degradation import load_and_process_data
+from ..src.ema import EMA
+from ..src.model_densenet import DenseNet_with_global
 
 # Enable CuDNN benchmark for speed boost on fixed input sizes
 torch.backends.cudnn.benchmark = True
