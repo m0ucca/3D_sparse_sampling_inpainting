@@ -14,6 +14,35 @@
 #
 # This repository was forked from https://github.com/openai/guided-diffusion, which is under the MIT license
 
+"""
+3D diffusion U-Net building blocks and model architecture.
+
+Main stages:
+1. Define timestep-aware modules for diffusion conditioning.
+2. Provide generic upsampling and downsampling layers.
+3. Build residual and self-attention blocks for the U-Net.
+4. Construct the encoder, bottleneck, and decoder of the diffusion U-Net.
+5. Support optional mixed-precision conversion and gradient checkpointing.
+
+Input:
+    3D image tensors, diffusion timesteps, and optional conditioning inputs.
+    Supported image configurations are H, E, or HE.
+
+Output:
+    Diffusion-model predictions with two output channels per input channel,
+    representing the learned output parameterization.
+
+Usage:
+    from <SCRIPT_NAME> import Diff
+
+    model = Diff(
+        image_size=<IMAGE_SIZE>,
+        channels="HE",
+    )
+
+    output = model(input_tensor, timesteps)
+"""
+
 import math
 from abc import abstractmethod
 
@@ -22,8 +51,15 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from .fp16_util import convert_module_to_f16, convert_module_to_f32
-from .nn import (avg_pool_nd, checkpoint, conv_nd, linear, normalization,
-                 timestep_embedding, zero_module)
+from .nn import (
+    avg_pool_nd,
+    checkpoint,
+    conv_nd,
+    linear,
+    normalization,
+    timestep_embedding,
+    zero_module,
+)
 
 
 class TimestepBlock(nn.Module):

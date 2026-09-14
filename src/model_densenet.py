@@ -1,3 +1,37 @@
+"""
+3D Dense U-Net architectures with attention, global-volume conditioning,
+and optional spatial coordinate encoding.
+
+Main stages:
+1. Build reusable 3D normalization, attention, dense-layer, and transition blocks.
+2. Construct a local Dense U-Net for volumetric reconstruction.
+3. Optionally encode a global volume and integrate it through cross-attention.
+4. Optionally provide normalized spatial coordinates to the local network.
+5. Apply sinusoidal positional encodings to local and global feature volumes.
+
+Input:
+    3D image tensors with one or two image channels, optionally augmented
+    with three normalized spatial coordinate channels, together with an
+    optional global volume for global-conditioning models.
+
+Output:
+    Reconstructed 3D image tensors with one or two output channels,
+    constrained to the [0, 1] range by a final sigmoid activation.
+
+Usage:
+    from model_densenet import DenseNet
+
+    model = DenseNet(channels="H")
+
+    output = model(input_tensor)
+
+    Available model classes:
+        DenseNet
+        DenseNet_with_global
+        DenseNet_Cord
+        DenseNet_with_global_cord
+"""
+
 import math
 
 import torch
@@ -10,6 +44,7 @@ from torch.utils.checkpoint import checkpoint
 # Group Norm
 # ============================================================
 def get_group_norm(c, max_groups=8, min_channels_per_group=4):
+    """Create GroupNorm with a valid number of groups for the channel count."""
     groups = min(max_groups, c // min_channels_per_group)
 
     if groups < 1:
@@ -25,12 +60,14 @@ def get_group_norm(c, max_groups=8, min_channels_per_group=4):
 # Attention Layer
 # ============================================================
 class QKVAttention(nn.Module):
+    """Apply multi-head self-attention to flattened QKV feature maps."""
 
     def __init__(self, n_heads):
         super().__init__()
         self.n_heads = n_heads
 
     def forward(self, qkv):
+        """Compute scaled multi-head attention from concatenated QKV features."""
 
         bs, width, length = qkv.shape
 
@@ -58,6 +95,7 @@ class QKVAttention(nn.Module):
 
 
 class AttentionBlock3D(nn.Module):
+    """Apply self-attention to a 3D feature volume."""
 
     def __init__(self, channels, n_heads=8):
         super().__init__()
@@ -74,6 +112,7 @@ class AttentionBlock3D(nn.Module):
         self.proj_out = nn.Conv1d(channels, channels, kernel_size=1)
 
     def forward(self, x):
+        """Compute residual self-attention over all spatial positions."""
 
         b, c, d, h, w = x.shape
 
@@ -98,11 +137,9 @@ class AttentionBlock3D(nn.Module):
 # Dense Layer
 # ============================================================
 # Each layer:
-# 1x1x1 Conv -> BN -> ELU -> 3x3x3 Conv -> BN -> ELU
-# ============================================================
-
-
+# 1x1x1 Conv -> GroupNorm -> ELU -> 3x3x3 Conv -> GroupNorm -> ELU
 class DenseLayer3D(nn.Module):
+    """Apply two convolutions and concatenate the generated features with the input."""
 
     def __init__(self, in_channels, number_of_channels):
         super().__init__()
@@ -120,6 +157,7 @@ class DenseLayer3D(nn.Module):
         self.act2 = nn.ELU(inplace=True)
 
     def forward(self, x):
+        """Generate new features and concatenate them with the input features."""
 
         new_features = self.conv1(x)
         new_features = self.bn1(new_features.float())
@@ -137,6 +175,7 @@ class DenseLayer3D(nn.Module):
 # Dense Block
 # ============================================================
 class DenseBlock3D(nn.Module):
+    """Stack 3D dense layers with feature concatenation."""
 
     def __init__(self, in_channels, num_layers=5, number_of_channels=16):
         super().__init__()
@@ -152,6 +191,7 @@ class DenseBlock3D(nn.Module):
         self.out_channels = channels
 
     def forward(self, x):
+        """Apply all dense layers sequentially."""
         for layer in self.layers:
             x = layer(x)
         return x
@@ -161,6 +201,7 @@ class DenseBlock3D(nn.Module):
 # Down Transition Layer
 # ============================================================
 class TransitionDown3D(nn.Module):
+    """Downsample a 3D feature volume by a factor of two."""
 
     def __init__(self, in_channels):
         super().__init__()
@@ -174,6 +215,7 @@ class TransitionDown3D(nn.Module):
         )
 
     def forward(self, x):
+        """Apply the downsampling transition."""
         return self.transition(x)
 
 
@@ -181,6 +223,7 @@ class TransitionDown3D(nn.Module):
 # Up Transition Layer
 # ============================================================
 class TransitionUp3D(nn.Module):
+    """Upsample a 3D feature volume by a factor of two."""
 
     def __init__(self, in_channels, out_channels):
         super().__init__()
@@ -200,6 +243,7 @@ class TransitionUp3D(nn.Module):
         )
 
     def forward(self, x):
+        """Apply the upsampling transition."""
         return self.transition(x)
 
 
@@ -208,10 +252,8 @@ class TransitionUp3D(nn.Module):
 # ============================================================
 # Input:
 # (B, C, 128, 128, 128)
-# ============================================================
-
-
 class DenseNet(nn.Module):
+    """3D Dense U-Net for local volumetric image reconstruction."""
 
     def __init__(
         self,
@@ -223,7 +265,7 @@ class DenseNet(nn.Module):
     ):
         super().__init__()
 
-        # Channel configuration
+        # Configure input and output channels for the selected modality.
         if channels == "H" or channels == "E" or channels == "image":
             in_channels = 1
             out_channels = 1
@@ -297,6 +339,7 @@ class DenseNet(nn.Module):
         self.final_conv = nn.Conv3d(channels, out_channels, kernel_size=1)
 
     def forward(self, x):
+        """Run local encoder, bottleneck attention, decoder, and reconstruction."""
 
         # Initial features
         # print("Input:", x.shape)
@@ -355,6 +398,8 @@ class DenseNet(nn.Module):
 # Global volume encoder
 # ============================================================
 class GVolEncoder(nn.Module):
+    """Encode a global 3D volume into a compact feature representation."""
+
     def __init__(self, input_channels=3, out_channels=256):
         super().__init__()
 
@@ -379,6 +424,7 @@ class GVolEncoder(nn.Module):
         self.adaptive_pool = nn.AdaptiveAvgPool3d((8, 8, 8))
 
     def forward(self, x):
+        """Encode and spatially pool the global volume."""
         # print(f"bevore con{x.shape}")
         x = self.conv_stack(x)
         # print(f"after con{x.shape}")
@@ -390,6 +436,8 @@ class GVolEncoder(nn.Module):
 # Cross Attention Layer
 # ============================================================
 class CrossAttention3D(nn.Module):
+    """Condition local 3D features on a separate global context volume."""
+
     def __init__(self, channels, context_channels, n_heads=8):
         super().__init__()
         self.n_heads = n_heads
@@ -405,19 +453,21 @@ class CrossAttention3D(nn.Module):
         self.proj_out = nn.Conv1d(channels, channels, kernel_size=1)
 
     def forward(self, x, context):
+        """Apply multi-head cross-attention from local queries to global features."""
         b, c, d, h, w = x.shape
         _, _, cd, ch, cw = context.shape
 
         residual = x
 
-        # Spatial Dims glätten (b, c, spatial_length)
+        # Normalize local and global features before attention.
         x_norm = self.norm_q(x)
         c_norm = self.norm_kv(context)
 
+        # Flatten spatial dimensions for attention computation.
         x_norm = x_norm.view(b, c, -1)
         c_norm = c_norm.view(b, context.shape[1], -1)
 
-        # Q aus dem lokalen Patch, K und V aus dem globalen Volumen
+        # Build queries from local features and keys/values from global features.
         q = self.to_q(x_norm)
         kv = self.to_kv(c_norm)
         k, v = kv.chunk(2, dim=1)
@@ -425,19 +475,19 @@ class CrossAttention3D(nn.Module):
         head_dim = c // self.n_heads
         scale = 1 / math.sqrt(math.sqrt(head_dim))
 
-        # Reshape for Multi-Head Attention
+        # Reshape for multi-head attention.
         q = q.view(b * self.n_heads, head_dim, -1)
         k = k.view(b * self.n_heads, head_dim, -1)
         v = v.view(b * self.n_heads, head_dim, -1)
 
-        # Calcualte Attention Weights : Q * K^T
+        # Calculate attention weights from local queries and global keys.
         weight = torch.einsum("bcn,bcm->bnm", q * scale, k * scale)
         weight = torch.softmax(weight.float(), dim=-1).type(weight.dtype)
 
-        # Attention used on V
+        # Apply attention weights to the global values.
         a = torch.einsum("bnm,bcm->bcn", weight, v)
 
-        # Back to original shape
+        # Restore the original spatial shape and add the residual connection.
         a = a.reshape(b, c, -1)
         out = self.proj_out(a).reshape(b, c, d, h, w)
 
@@ -449,8 +499,8 @@ class CrossAttention3D(nn.Module):
 # ============================================================
 # Input:
 # (B, C, 128, 128, 128) and (B,C+1,~256,~256,~256)
-# ============================================================
 class DenseNet_with_global(nn.Module):
+    """3D Dense U-Net conditioned on a separately encoded global volume."""
 
     def __init__(
         self,
@@ -462,7 +512,7 @@ class DenseNet_with_global(nn.Module):
     ):
         super().__init__()
 
-        # Channel configuration
+        # Configure input and output channels for the selected modality.
         if channels == "H" or channels == "E" or channels == "image":
             in_channels = 1
             out_channels = 1
@@ -553,6 +603,7 @@ class DenseNet_with_global(nn.Module):
         self.final_conv = nn.Conv3d(channels, out_channels, kernel_size=1)
 
     def forward(self, x, x_gVol):
+        """Run local reconstruction while conditioning on global-volume features."""
 
         # Initial features
         # print("Input:", x.shape)
@@ -620,10 +671,8 @@ class DenseNet_with_global(nn.Module):
 # ============================================================
 # Input:
 # (B, C, 128, 128, 128)
-# ============================================================
-
-
 class DenseNet_Cord(nn.Module):
+    """3D Dense U-Net augmented with normalized spatial coordinates."""
 
     def __init__(
         self,
@@ -635,7 +684,7 @@ class DenseNet_Cord(nn.Module):
     ):
         super().__init__()
 
-        # Channel configuration
+        # Configure input and output channels including three coordinate channels.
         if channels == "H" or channels == "E" or channels == "image":
             in_channels = 4
             out_channels = 1
@@ -709,6 +758,7 @@ class DenseNet_Cord(nn.Module):
         self.final_conv = nn.Conv3d(channels, out_channels, kernel_size=1)
 
     def forward(self, x):
+        """Run the coordinate-aware local reconstruction network."""
 
         # Initial features
         # print("Input:", x.shape)
@@ -767,6 +817,8 @@ class DenseNet_Cord(nn.Module):
 # Dense U-Net 3D with global information and coordiantes
 # ============================================================
 class SinusoidalPE3D(nn.Module):
+    """Generate sinusoidal positional encodings for normalized 3D coordinates."""
+
     def __init__(self, out_channels):
         super().__init__()
         assert out_channels % 6 == 0, "Channels must be divisible by 6"
@@ -774,8 +826,13 @@ class SinusoidalPE3D(nn.Module):
 
     def forward(self, coords):
         """
-        Input: coords mit Shape (B, 3, D, H, W) im Wertebereich [0, 1]
-        Output: Positional Encoding mit Shape (B, out_channels, D, H, W)
+        Generate sinusoidal positional encodings from normalized 3D coordinates.
+
+        Args:
+            coords: Coordinate tensor with shape (B, 3, D, H, W) in [0, 1].
+
+        Returns:
+            Positional encoding with shape (B, out_channels, D, H, W).
         """
         B, C, D, H, W = coords.shape
 
@@ -800,6 +857,7 @@ class SinusoidalPE3D(nn.Module):
 
 
 def create_grid_from_bounds(z_min, z_max, y_min, y_max, x_min, x_max, size):
+    """Create a normalized local coordinate grid from per-sample bounds."""
 
     B = z_min.shape[0]
     D, H, W = size
@@ -824,6 +882,7 @@ def create_grid_from_bounds(z_min, z_max, y_min, y_max, x_min, x_max, size):
 
 
 def create_global_grid(size, batch_size, device):
+    """Create a normalized global coordinate grid for a feature volume."""
 
     D, H, W = size
 
@@ -843,6 +902,7 @@ def create_global_grid(size, batch_size, device):
 # (B, C, 128, 128, 128) and (B,C+1,~256,~256,~256)
 # ============================================================
 class DenseNet_with_global_cord(nn.Module):
+    """3D Dense U-Net combining global-volume conditioning and coordinates."""
 
     def __init__(
         self,
@@ -854,7 +914,7 @@ class DenseNet_with_global_cord(nn.Module):
     ):
         super().__init__()
 
-        # Channel configuration
+        # Store the selected image channel configuration for coordinate handling.
         self.channels = channels
         if channels == "H" or channels == "E" or channels == "image":
             in_channels = 4
@@ -958,6 +1018,9 @@ class DenseNet_with_global_cord(nn.Module):
         self.final_conv = nn.Conv3d(channels, out_channels, kernel_size=1)
 
     def forward(self, x, x_gVol):
+        """Run reconstruction using local coordinates and global context."""
+
+        # Extract and preserve the coordinate bounds before feature extraction.
         # safe coordaintes for later
         if self.channels == "HE":
             coord = x[:, 2:5].clone()
@@ -1001,7 +1064,7 @@ class DenseNet_with_global_cord(nn.Module):
         # Encode global information
         global_features = self.gVol_encoder(x_gVol)
 
-        # add postional encoding
+        # Add local positional encoding using the original coordinate bounds.
         local_coord = create_grid_from_bounds(
             z_min, z_max, y_min, y_max, x_min, x_max, size=x.shape[-3:]
         )
@@ -1038,7 +1101,7 @@ class DenseNet_with_global_cord(nn.Module):
             # secodn crossattention
 
             if i == 0:
-                # add postional encoding
+                # Add positional encoding at the first decoder stage.
                 local_coord = create_grid_from_bounds(
                     z_min, z_max, y_min, y_max, x_min, x_max, size=x.shape[-3:]
                 )

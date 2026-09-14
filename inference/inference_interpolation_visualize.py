@@ -1,3 +1,24 @@
+"""
+3D B-Spline Interpolation Visualization
+----------------------------------------
+Creates a sparse H&E volume by selecting every nth z-slice, reconstructs the
+full volume using cubic B-spline interpolation, and visualizes the result in Napari.
+
+Input:
+    - HDF5 volume containing H and E channels.
+    - Sparse sampling interval along the z-axis.
+
+Output:
+    - Interactive Napari visualization of the reconstructed H and E channels.
+
+Usage:
+    python inference_interpolation_visualize.py
+
+    Optional arguments:
+        --volume <PATH_TO_HDF5_VOLUME>
+        --step <SPARSE_SAMPLING_STEP>
+"""
+
 import argparse
 
 import h5py
@@ -7,11 +28,21 @@ import SimpleITK as sitk
 from scipy.ndimage import gaussian_laplace
 from skimage.metrics import structural_similarity as ssim
 
+# =========================================================
+# LOAD VOLUME
+# =========================================================
 
-# ---------------------------------------------------------
-# Load HDF5 volume
-# ---------------------------------------------------------
+
 def load_volume(path):
+    """
+    Load the H and E channels from an HDF5 volume.
+
+    Args:
+        path: Path to the input HDF5 volume.
+
+    Returns:
+        Tuple containing the H and E channels as float32 arrays.
+    """
     with h5py.File(path, "r") as f:
 
         h = f["H"][:].astype(np.float32)
@@ -20,38 +51,48 @@ def load_volume(path):
     return h, e
 
 
-# ---------------------------------------------------------
-# Create sparse volume (every nth slice)
-# ---------------------------------------------------------
+# =========================================================
+# CREATE SPARSE VOLUME
+# =========================================================
+
+
 def create_sparse_volume(volume, step=5):
+    """
+    Create a sparse volume by retaining every nth slice along the z-axis.
+
+    Args:
+        volume: Input volume with shape (Z, Y, X).
+        step: Sampling interval along the z-axis.
+
+    Returns:
+        Sparse volume containing every nth z-slice.
+    """
     return volume[::step]
 
 
-# ---------------------------------------------------------
-# Cubic B-Spline interpolation
-# ---------------------------------------------------------
+# =========================================================
+# B-SPLINE INTERPOLATION
+# =========================================================
+
+
 def bspline_reconstruct(sparse_volume, target_shape, step=5):
     """
-    Reconstruct volume using cubic B-spline interpolation.
+    Reconstruct a sparse volume using cubic B-spline interpolation.
 
-    Parameters
-    ----------
-    sparse_volume : np.ndarray
-        Shape (Nz_sparse, H, W)
+    Args:
+        sparse_volume: Sparse input volume with shape (Z_sparse, Y, X).
+        target_shape: Shape of the original volume as (Z, Y, X).
+        step: Sampling interval between retained z-slices.
 
-    target_shape : tuple
-        Shape of original volume (Nz, H, W)
-
-    step : int
-        Sampling interval
+    Returns:
+        Reconstructed volume with the specified target shape.
     """
-
     sparse_img = sitk.GetImageFromArray(sparse_volume)
 
-    # Original spacing:
-    # Sparse slices are step times farther apart.
+    # Set the physical z-spacing to account for the sparse sampling interval.
     sparse_img.SetSpacing((1.0, 1.0, float(step)))
 
+    # Define the target dimensions in SimpleITK order: X, Y, Z.
     target_size = [
         target_shape[2],  # X
         target_shape[1],  # Y
@@ -64,6 +105,7 @@ def bspline_reconstruct(sparse_volume, target_shape, step=5):
         1.0,
     )
 
+    # Resample the sparse volume to the original grid using cubic B-spline interpolation.
     reconstructed = sitk.Resample(
         sparse_img,
         target_size,
@@ -79,10 +121,13 @@ def bspline_reconstruct(sparse_volume, target_shape, step=5):
     return sitk.GetArrayFromImage(reconstructed)
 
 
-# ---------------------------------------------------------
-# Main
-# ---------------------------------------------------------
+# =========================================================
+# MAIN
+# =========================================================
+
+
 def main():
+    """Load, reconstruct, and visualize a sparse H&E volume in Napari."""
 
     parser = argparse.ArgumentParser()
     parser.add_argument(
@@ -105,9 +150,13 @@ def main():
     h, e = load_volume(args.volume)
     print(h.shape)
 
+    # Create sparse H and E volumes by retaining every nth z-slice.
     sparse_h = create_sparse_volume(h, args.step)
     sparse_e = create_sparse_volume(e, args.step)
+
     print("Reconstructing...")
+
+    # Reconstruct the H and E channels independently using B-spline interpolation.
     reconstruction_h = bspline_reconstruct(
         sparse_h,
         h.shape,
@@ -120,10 +169,13 @@ def main():
         args.step,
     )
 
+    # Restrict reconstructed intensities to the normalized range [0, 1].
     reconstruction_h = np.clip(reconstruction_h, 0.0, 1.0)
     reconstruction_e = np.clip(reconstruction_e, 0.0, 1.0)
+
     print(reconstruction_h.shape)
-    # interpolation
+
+    # Launch an interactive Napari viewer for the reconstructed channels.
     print("Launching Napari...")
 
     viewer = napari.Viewer(ndisplay=2)
@@ -131,6 +183,7 @@ def main():
     voxel_size = (0.896, 0.896, 0.896)
     viewer.scale_bar.visible = True
     viewer.scale_bar.unit = "µm"
+
     viewer.add_image(
         reconstruction_h,
         name="Interpolation H",

@@ -1,3 +1,27 @@
+"""
+Patient-Level Statistical Comparison
+-------------------------------------
+Compares Local and Global reconstruction models at subvolume and
+patient level using reconstruction quality metrics and statistical tests.
+
+Input:
+- Parquet files containing per-subvolume evaluation metrics for the
+  Local and Global models.
+
+Output:
+- Subvolume-level comparison of Global versus Local performance.
+- Patient-level aggregated metrics.
+- Wilcoxon signed-rank test results.
+- Rank-biserial correlation (RBC).
+- Mann-Whitney U test results.
+- Shapiro-Wilk normality test results.
+- 95% bootstrap confidence intervals for the median paired difference.
+- Statistical results saved as a CSV file.
+
+Usage:
+python cal.py
+"""
+
 import numpy as np
 import pandas as pd
 from scipy.stats import bootstrap, mannwhitneyu, rankdata, shapiro, wilcoxon
@@ -36,6 +60,7 @@ metrics = [
 
 
 def add_ids(df):
+    """Add main-volume and patient identifiers derived from volume IDs."""
 
     df["main_volume"] = df["volume_id"].str.replace(r"_subvol_\d+$", "", regex=True)
 
@@ -48,11 +73,13 @@ def add_ids(df):
 
 df_local = add_ids(df_local)
 df_global = add_ids(df_global)
+
+
 # ==========================================================
 # SUBVOLUME COMPARISON
 # ==========================================================
 
-# Match identical subvolumes
+# Match subvolumes that are available for both reconstruction methods.
 common_subvolumes = df_local["volume_id"].isin(df_global["volume_id"])
 
 df_local_sub = df_local[df_local["volume_id"].isin(df_global["volume_id"])].set_index(
@@ -63,7 +90,7 @@ df_global_sub = df_global[df_global["volume_id"].isin(df_local["volume_id"])].se
     "volume_id"
 )
 
-# Ensure identical order
+# Ensure that corresponding subvolumes have the same ordering.
 df_local_sub = df_local_sub.sort_index()
 df_global_sub = df_global_sub.loc[df_local_sub.index]
 
@@ -73,15 +100,16 @@ print("======================================")
 
 print("\nGlobal model better on subvolumes:")
 print("-" * 60)
+
 n = len(df_local_sub)
 
 for metric in metrics:
     if "hfen" in metric:
-        # HFEN: lower is better
+        # HFEN is better when its value is lower.
         better_mask = df_global_sub[metric] < df_local_sub[metric]
         worse_mask = df_global_sub[metric] > df_local_sub[metric]
     else:
-        # PSNR/SSIM: higher is better
+        # PSNR and SSIM are better when their values are higher.
         better_mask = df_global_sub[metric] > df_local_sub[metric]
         worse_mask = df_global_sub[metric] < df_local_sub[metric]
 
@@ -96,12 +124,11 @@ for metric in metrics:
         f"equal: {equal:5d}"
     )
 
-    # name of the worst subvolume
+    # Report subvolumes where the Global model performs worse.
     if worse > 0:
         print("  Subvolumes where GLOBAL is worse:")
 
         for name in df_global_sub.index[worse_mask]:
-
             local_value = df_local_sub.loc[name, metric]
             global_value = df_global_sub.loc[name, metric]
 
@@ -117,10 +144,12 @@ for metric in metrics:
                 f"Difference={diff:.6f}"
             )
 
+
 # ==========================================================
 # AVERAGE SUBVOLUMES PER PATIENT
 # ==========================================================
 
+# Aggregate subvolume-level metrics to obtain one value per patient.
 local_patient = df_local.groupby("patient")[metrics].mean()
 
 global_patient = df_global.groupby("patient")[metrics].mean()
@@ -132,10 +161,9 @@ global_patient = df_global.groupby("patient")[metrics].mean()
 
 common_patients = local_patient.index.intersection(global_patient.index)
 
-
+# Retain only patients evaluated by both models.
 local_patient = local_patient.loc[common_patients]
 global_patient = global_patient.loc[common_patients]
-
 
 print("======================================")
 print("Patients used:", len(common_patients))
@@ -167,17 +195,17 @@ print(
 print("-" * 140)
 
 for metric in metrics:
-
     local = local_patient[metric]
     global_ = global_patient[metric]
 
-    # All paired differences
+    # Calculate paired Global - Local differences for all patients.
     diff_all = global_ - local
 
-    # Wilcoxon
+    # Test whether the paired differences are systematically different
+    # from zero using the two-sided Wilcoxon signed-rank test.
     W, p = wilcoxon(global_, local, alternative="two-sided")
 
-    # RBC Calculation
+    # Calculate the rank-biserial correlation from the non-zero differences.
     diff = diff_all[diff_all != 0]
     n = len(diff)
 
@@ -189,22 +217,24 @@ for metric in metrics:
     else:
         rbc = 0.0
 
+    # Test the normality of the paired differences.
     shapiro_p = shapiro(diff_all).pvalue
 
-    # Unpaired Test (Mann-Whitney U)
+    # Perform an additional unpaired Mann-Whitney U test.
     U, p_unpaired = mannwhitneyu(global_, local, alternative="two-sided")
 
     # ------------------------------------------------------
-    # BOOTSTRAP 95% CI FOR MEAN DIFFERENCE
+    # BOOTSTRAP 95% CI FOR MEDIAN DIFFERENCE
     # ------------------------------------------------------
-    # We pass diff_all as a tuple (diff_all,) to SciPy
+    # Estimate a confidence interval for the median paired difference.
     boot_res = bootstrap(
         (diff_all,), np.median, confidence_level=0.95, random_state=42, method="BCa"
     )
+
     ci_low = boot_res.confidence_interval.low
     ci_high = boot_res.confidence_interval.high
 
-    # Format CI string for printing
+    # Format the confidence interval for the printed summary.
     ci_str = f"[{ci_low:>7.6f}, {ci_high:>7.6f}]"
 
     print(
@@ -233,6 +263,7 @@ for metric in metrics:
             "shapiro_difference_p": shapiro_p,
         }
     )
+
 
 # ==========================================================
 # SAVE RESULTS

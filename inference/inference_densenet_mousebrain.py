@@ -43,8 +43,12 @@ import torch
 from tqdm import tqdm
 
 sys.path.append(os.path.abspath(".."))
-from src.model_densenet import (DenseNet, DenseNet_Cord, DenseNet_with_global,
-                                DenseNet_with_global_cord)
+from src.model_densenet import (
+    DenseNet,
+    DenseNet_Cord,
+    DenseNet_with_global,
+    DenseNet_with_global_cord,
+)
 
 # =========================================================
 # CONFIG

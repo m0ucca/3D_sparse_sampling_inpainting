@@ -1,6 +1,5 @@
 # -*- coding: utf-8 -*-
-from __future__ import (absolute_import, division, print_function,
-                        unicode_literals)
+from __future__ import absolute_import, division, print_function, unicode_literals
 
 import argparse
 import os
@@ -11,8 +10,7 @@ from collections import namedtuple
 import h5py
 import matplotlib.pyplot as plt
 import numpy as np
-from care.utils import (_raise, axes_check_and_normalize, axes_dict,
-                        move_image_axes)
+from care.utils import _raise, axes_check_and_normalize, axes_dict, move_image_axes
 from six import string_types
 from six.moves import filter, map, range, reduce, zip
 

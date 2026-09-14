@@ -1,25 +1,21 @@
 """
-Large-Scale HDF5 Volume Metric Evaluation (PSNR, SSIM, HFEN)
+Large-scale block-wise evaluation of PSNR, SSIM, and HFEN for Mousebrain HDF5 volumes.
 
-Optimized for prediction files with HDF5 chunks of approximately:
-    (512, 512, 512)
+Input:
+    Ground-truth Mousebrain HDF5 volumes and reconstructed HDF5 volumes.
 
-The prediction volume is NOT rechunked and does NOT need to be recreated.
-
-The evaluation is performed block-wise in Z/Y/X while preserving:
-    - PSNR calculation
-    - slice-wise SSIM calculation
-    - 3D HFEN calculation
-    - Gaussian Laplacian halo handling
+Output:
+    JSON file containing PSNR, SSIM, and HFEN for each reconstruction.
 
 Usage:
+    python calculate_mousebrain_chunk.py
 
-python calculate_mousebrain.py \
-    --with_cord \
-    --folder "/media/rishabh/Extreme SSD/XU2024/test/reconstruction" \
-    --chunk_z 512 \
-    --tile_y 512 \
-    --tile_x 512
+    Optional arguments:
+        --folder <PATH_TO_RECONSTRUCTION_FOLDER>
+        --chunk_z <Z_BLOCK_SIZE>
+        --tile_y <Y_TILE_SIZE>
+        --tile_x <X_TILE_SIZE>
+        --with_cord
 """
 
 import argparse
@@ -34,21 +30,16 @@ from scipy.ndimage import gaussian_laplace, uniform_filter
 from tqdm import tqdm
 
 # =========================================================
-# 1. METRIC ACCUMULATORS
+# METRIC ACCUMULATORS
 # =========================================================
 
 
 def initialize_metrics():
-    """
-    Initialize metric accumulators.
-    """
+    """Initialize accumulators for streaming PSNR, SSIM, and HFEN calculation."""
 
     return {
         "psnr_sum_sq_err": 0.0,
         "psnr_total_pixels": 0,
-        # SSIM is accumulated as:
-        # sum of SSIM values over valid pixels
-        # and divided by number of valid pixels per slice/volume.
         "ssim_sum": 0.0,
         "ssim_pixels": 0,
         "hfen_sum_sq_diff": 0.0,
@@ -57,7 +48,7 @@ def initialize_metrics():
 
 
 # =========================================================
-# 2. EXACT SSIM CALCULATION ON XY TILE
+# SSIM CALCULATION
 # =========================================================
 
 
@@ -74,63 +65,48 @@ def calculate_ssim_tile_sum(
     is_right_edge,
 ):
     """
-    Calculate the SSIM contribution of a tile.
+    Calculate the SSIM contribution of a 3D tile.
 
-    This reproduces skimage.metrics.structural_similarity
-    with its default settings used in the original code:
-
-        win_size = 7
-        gaussian_weights = False
-        use_sample_covariance = True
-        K1 = 0.01
-        K2 = 0.03
-        data_range = 1
-
-    The input tile contains a 3-pixel XY halo.
+    Args:
+        gt: Ground-truth tile including the XY halo.
+        pred: Prediction tile including the XY halo.
+        pad_y_top: Number of valid-region pixels before the SSIM region along Y.
+        pad_y_bottom: Number of valid-region pixels after the SSIM region along Y.
+        pad_x_left: Number of valid-region pixels before the SSIM region along X.
+        pad_x_right: Number of valid-region pixels after the SSIM region along X.
+        is_top_edge: Whether the tile touches the top image boundary.
+        is_bottom_edge: Whether the tile touches the bottom image boundary.
+        is_left_edge: Whether the tile touches the left image boundary.
+        is_right_edge: Whether the tile touches the right image boundary.
 
     Returns:
-        ssim_sum
-        number_of_valid_ssim_pixels
+        Tuple containing the SSIM sum and number of valid SSIM pixels.
     """
 
-    # Same float precision used by skimage for float32 input.
+    # Use float32 precision to match the original metric calculation.
     im1 = gt.astype(np.float32, copy=False)
     im2 = pred.astype(np.float32, copy=False)
 
     win_size = 7
     pad = 3
 
-    # Same constants as skimage.
     K1 = 0.01
     K2 = 0.03
-
     R = 1.0
 
     C1 = (K1 * R) ** 2
     C2 = (K2 * R) ** 2
 
-    # skimage default:
-    # use_sample_covariance=True
+    # Match skimage's sample covariance normalization.
     NP = win_size**2
     cov_norm = NP / (NP - 1)
 
-    # -----------------------------------------------------
-    # Uniform filtering is exactly what skimage uses when
-    # gaussian_weights=False.
-    #
-    # size=(1,7,7) means:
-    #   no filtering across Z
-    #   7x7 filtering within each XY slice
-    # -----------------------------------------------------
-
+    # Apply the 7x7 SSIM window independently to each XY slice.
     ux = uniform_filter(im1, size=(1, win_size, win_size), mode="reflect")
-
     uy = uniform_filter(im2, size=(1, win_size, win_size), mode="reflect")
 
     uxx = uniform_filter(im1 * im1, size=(1, win_size, win_size), mode="reflect")
-
     uyy = uniform_filter(im2 * im2, size=(1, win_size, win_size), mode="reflect")
-
     uxy = uniform_filter(im1 * im2, size=(1, win_size, win_size), mode="reflect")
 
     vx = cov_norm * (uxx - ux * ux)
@@ -144,13 +120,9 @@ def calculate_ssim_tile_sum(
     B2 = vx + vy + C2
 
     D = B1 * B2
-
     S = (A1 * A2) / D
 
-    # Remove the 3-pixel border.
-    #
-    # Because the input tile contains a 3-pixel halo,
-    # this leaves exactly the valid central region.
+    # Remove the SSIM window border while preserving global image boundaries.
     y_start_idx = pad_y_top + (pad if is_top_edge else 0)
     y_stop_idx = S.shape[1] - pad_y_bottom - (pad if is_bottom_edge else 0)
     x_start_idx = pad_x_left + (pad if is_left_edge else 0)
@@ -159,14 +131,13 @@ def calculate_ssim_tile_sum(
     S_valid = S[:, y_start_idx:y_stop_idx, x_start_idx:x_stop_idx]
 
     ssim_sum = np.sum(S_valid, dtype=np.float64)
-
     ssim_pixels = S_valid.size
 
     return ssim_sum, ssim_pixels
 
 
 # =========================================================
-# 3. UPDATE METRICS FOR ONE 3D TILE
+# UPDATE TILE METRICS
 # =========================================================
 
 
@@ -191,13 +162,27 @@ def update_metrics(
     profile=False,
 ):
     """
-    Update PSNR, SSIM and HFEN for one 3D tile.
+    Update PSNR, SSIM, and HFEN accumulators for one 3D tile.
 
-    gt_tile and pred_tile contain the HFEN halo.
-
-    The central region is used for PSNR/HFEN.
-
-    SSIM uses a separate 3-pixel XY halo.
+    Args:
+        acc: Metric accumulator dictionary.
+        gt_tile: Ground-truth tile including the HFEN halo.
+        pred_tile: Prediction tile including the HFEN halo.
+        valid_z_start: Start of the valid Z region within the tile.
+        valid_z_end: End of the valid Z region within the tile.
+        valid_y_start: Start of the valid Y region within the tile.
+        valid_y_end: End of the valid Y region within the tile.
+        valid_x_start: Start of the valid X region within the tile.
+        valid_x_end: End of the valid X region within the tile.
+        ssim_y_start: Start of the SSIM region within the tile.
+        ssim_y_end: End of the SSIM region within the tile.
+        ssim_x_start: Start of the SSIM region within the tile.
+        ssim_x_end: End of the SSIM region within the tile.
+        is_top_edge: Whether the tile touches the top image boundary.
+        is_bottom_edge: Whether the tile touches the bottom image boundary.
+        is_left_edge: Whether the tile touches the left image boundary.
+        is_right_edge: Whether the tile touches the right image boundary.
+        profile: Whether to print timing information for each metric.
     """
 
     # =====================================================
@@ -221,7 +206,6 @@ def update_metrics(
     diff = gt_valid - pred_valid
 
     acc["psnr_sum_sq_err"] += np.sum(diff * diff, dtype=np.float64)
-
     acc["psnr_total_pixels"] += gt_valid.size
 
     t1 = time.perf_counter()
@@ -229,7 +213,6 @@ def update_metrics(
     if profile:
         print(f"      PSNR:              " f"{t1 - t0:.3f} s")
 
-    # Release temporary difference.
     del diff
 
     # =====================================================
@@ -238,10 +221,7 @@ def update_metrics(
 
     t0 = time.perf_counter()
 
-    # Extract the region with a 3-pixel XY halo.
-    #
-    # This is necessary because skimage's default SSIM
-    # uses a 7x7 window.
+    # Extract the valid region together with the 3-pixel XY SSIM halo.
     gt_ssim = gt_tile[
         valid_z_start:valid_z_end, ssim_y_start:ssim_y_end, ssim_x_start:ssim_x_end
     ]
@@ -249,6 +229,7 @@ def update_metrics(
     pred_ssim = pred_tile[
         valid_z_start:valid_z_end, ssim_y_start:ssim_y_end, ssim_x_start:ssim_x_end
     ]
+
     pad_y_top = valid_y_start - ssim_y_start
     pad_y_bottom = ssim_y_end - valid_y_end
     pad_x_left = valid_x_start - ssim_x_start
@@ -284,15 +265,9 @@ def update_metrics(
 
     t0 = time.perf_counter()
 
-    # IMPORTANT:
-    #
-    # gt_tile/pred_tile contain a 6-pixel halo in Z/Y/X.
-    #
-    # gaussian_laplace therefore has enough context to
-    # reproduce the result in the central valid region.
-
+    # Apply the Laplacian-of-Gaussian to the halo region so that
+    # the central region matches a full-volume calculation.
     gt_lap = gaussian_laplace(gt_tile, sigma=1.5, mode="reflect")
-
     pred_lap = gaussian_laplace(pred_tile, sigma=1.5, mode="reflect")
 
     gt_lap_valid = gt_lap[
@@ -306,7 +281,6 @@ def update_metrics(
     hfen_diff = gt_lap_valid - pred_lap_valid
 
     acc["hfen_sum_sq_diff"] += np.sum(hfen_diff * hfen_diff, dtype=np.float64)
-
     acc["hfen_sum_sq_gt"] += np.sum(gt_lap_valid * gt_lap_valid, dtype=np.float64)
 
     t1 = time.perf_counter()
@@ -322,14 +296,12 @@ def update_metrics(
 
 
 # =========================================================
-# 4. FINALIZE METRICS
+# FINALIZE METRICS
 # =========================================================
 
 
 def finalize_metrics(acc):
-    """
-    Finalize PSNR, SSIM and HFEN.
-    """
+    """Convert accumulated errors into final PSNR, SSIM, and HFEN values."""
 
     # -----------------------------------------------------
     # PSNR
@@ -364,6 +336,7 @@ def finalize_metrics(acc):
 
 
 def main():
+    """Evaluate large HDF5 reconstruction volumes block-wise and save the metrics."""
 
     parser = argparse.ArgumentParser(
         description="Streaming HDF5 Volume Metric Evaluator"
@@ -375,16 +348,10 @@ def main():
         help="Path to reconstructed HDF5 volumes.",
     )
 
-    # IMPORTANT:
-    #
-    # Prediction chunks are 512 in Z.
-    #
     parser.add_argument(
         "--chunk_z", type=int, default=512, help="Z block size. Default: 512."
     )
 
-    # Prediction chunks are 512 in Y/X.
-    #
     parser.add_argument(
         "--tile_y", type=int, default=512, help="Y tile size. Default: 512."
     )
@@ -412,30 +379,23 @@ def main():
     groups = defaultdict(list)
 
     for volume_path in volume_files:
-
         name = volume_path.stem
 
         if args.with_cord:
-
             if "_reconstruction_global_with_cord" in name:
-
                 volume_id = name.replace("_reconstruction_global_with_cord", "")
 
             elif "_reconstruction_local_with_cord" in name:
-
                 volume_id = name.replace("_reconstruction_local_with_cord", "")
 
             else:
                 continue
 
         else:
-
             if "_reconstruction_global" in name and "_with_cord" not in name:
-
                 volume_id = name.replace("_reconstruction_global", "")
 
             elif "_reconstruction_local" in name and "_with_cord" not in name:
-
                 volume_id = name.replace("_reconstruction_local", "")
 
             else:
@@ -450,7 +410,6 @@ def main():
     print("\nGrouped reconstruction files:")
 
     for volume_id, files in groups.items():
-
         print(f"\nVolume ID: {volume_id}")
 
         for f in files:
@@ -470,34 +429,24 @@ def main():
     # =====================================================
 
     for volume_id, files in groups.items():
-
         full_path = full_dir / f"{volume_id}_normalized.h5"
 
         if not full_path.exists():
-
             print(f"GT not found: {full_path}")
-
             continue
 
         # =================================================
-        # OPEN GT
+        # OPEN GROUND TRUTH
         # =================================================
 
         with h5py.File(full_path, "r") as f_gt:
-
             gt_ds = f_gt["image"]
 
             Z, Y, X = gt_ds.shape
 
             print(f"\nGT shape: " f"{Z} x {Y} x {X}")
 
-            # -------------------------------------------------
-            # HFEN halo
-            # sigma = 1.5
-            # truncate = 4
-            # ceil(4 * 1.5) = 6
-            # -------------------------------------------------
-
+            # Calculate the Gaussian Laplacian halo required for sigma=1.5.
             sigma = 1.5
             halo = int(np.ceil(4 * sigma))
 
@@ -519,13 +468,10 @@ def main():
             accumulators = {}
 
             for volume_path in files:
-
                 f_pred = h5py.File(volume_path, "r")
 
                 pred_handles[volume_path] = f_pred
-
                 pred_datasets[volume_path] = f_pred["image"]
-
                 accumulators[volume_path] = initialize_metrics()
 
             print(f"\n===== Evaluating Group: " f"{volume_id} =====")
@@ -537,20 +483,13 @@ def main():
             z_ranges = list(range(0, Z, args.chunk_z))
 
             for z_start in tqdm(z_ranges, desc=f"Processing {volume_id}"):
-
                 z_end = min(Z, z_start + args.chunk_z)
 
-                # -------------------------------------------------
-                # Z read range with HFEN halo
-                # -------------------------------------------------
-
+                # Add the HFEN halo to the Z read range.
                 z_read_start = max(0, z_start - halo)
-
                 z_read_end = min(Z, z_end + halo)
 
-                # Central Z indices inside the read tile.
                 valid_z_start = z_start - z_read_start
-
                 valid_z_end = valid_z_start + (z_end - z_start)
 
                 # =================================================
@@ -558,86 +497,60 @@ def main():
                 # =================================================
 
                 for y_start in range(0, Y, args.tile_y):
-
                     y_end = min(Y, y_start + args.tile_y)
 
-                    # HFEN halo
                     y_read_start = max(0, y_start - halo)
-
                     y_read_end = min(Y, y_end + halo)
 
                     valid_y_start = y_start - y_read_start
-
                     valid_y_end = valid_y_start + (y_end - y_start)
 
-                    # -------------------------------------------------
-                    # SSIM uses only 3-pixel halo.
-                    #
-                    # We calculate its coordinates relative to
-                    # the larger HFEN tile.
-                    # -------------------------------------------------
-
+                    # SSIM requires a 3-pixel XY halo because of its 7x7 window.
                     ssim_halo = 3
 
                     ssim_y_read_start = max(0, y_start - ssim_halo)
-
                     ssim_y_read_end = min(Y, y_end + ssim_halo)
 
                     ssim_y_start = ssim_y_read_start - y_read_start
-
                     ssim_y_end = ssim_y_read_end - y_read_start
+
                     is_top_edge = y_start == 0
                     is_bottom_edge = y_end == Y
+
                     # =================================================
                     # X TILES
                     # =================================================
 
                     for x_start in range(0, X, args.tile_x):
-
                         x_end = min(X, x_start + args.tile_x)
 
-                        # HFEN halo
                         x_read_start = max(0, x_start - halo)
-
                         x_read_end = min(X, x_end + halo)
 
                         valid_x_start = x_start - x_read_start
-
                         valid_x_end = valid_x_start + (x_end - x_start)
 
-                        # -------------------------------------------------
-                        # SSIM coordinates relative to HFEN tile
-                        # -------------------------------------------------
-
                         ssim_x_read_start = max(0, x_start - ssim_halo)
-
                         ssim_x_read_end = min(X, x_end + ssim_halo)
 
                         ssim_x_start = ssim_x_read_start - x_read_start
-
                         ssim_x_end = ssim_x_read_end - x_read_start
+
                         is_left_edge = x_start == 0
                         is_right_edge = x_end == X
 
                         # =================================================
-                        # READ GT TILE
+                        # READ GROUND-TRUTH TILE
                         # =================================================
 
                         profile = z_start == 0 and y_start == 0 and x_start == 0
 
                         if profile:
-
                             print("\n" + "=" * 70)
-
                             print("TIMING FIRST TILE")
-
                             print("=" * 70)
 
                         t_total = time.perf_counter()
-
-                        # -------------------------------------------------
-                        # GT
-                        # -------------------------------------------------
 
                         t0 = time.perf_counter()
 
@@ -653,7 +566,6 @@ def main():
                         t1 = time.perf_counter()
 
                         if profile:
-
                             print(f"1. Read GT tile: " f"{t1 - t0:.3f} s")
 
                         # =================================================
@@ -661,17 +573,12 @@ def main():
                         # =================================================
 
                         for volume_path, pred_ds in pred_datasets.items():
-
                             if profile:
-
                                 print(f"\nPrediction: " f"{volume_path.name}")
 
                             t_prediction = time.perf_counter()
 
-                            # -------------------------------------------------
-                            # READ PREDICTION TILE
-                            # -------------------------------------------------
-
+                            # Read the corresponding prediction tile.
                             t0 = time.perf_counter()
 
                             pred_tile = np.asarray(
@@ -686,13 +593,9 @@ def main():
                             t1 = time.perf_counter()
 
                             if profile:
-
                                 print(f"2. Read prediction: " f"{t1 - t0:.3f} s")
 
-                            # -------------------------------------------------
-                            # UPDATE METRICS
-                            # -------------------------------------------------
-
+                            # Update the streaming metric accumulators.
                             t0 = time.perf_counter()
 
                             update_metrics(
@@ -719,40 +622,27 @@ def main():
                             t1 = time.perf_counter()
 
                             if profile:
-
                                 print(f"3. Metrics: " f"{t1 - t0:.3f} s")
-
-                            # -------------------------------------------------
-                            # RELEASE PREDICTION
-                            # -------------------------------------------------
 
                             del pred_tile
 
                             t_prediction_end = time.perf_counter()
 
                             if profile:
-
                                 print(
                                     f"4. Total prediction: "
                                     f"{t_prediction_end - t_prediction:.3f} s"
                                 )
-
-                        # -------------------------------------------------
-                        # RELEASE GT
-                        # -------------------------------------------------
 
                         del gt_tile
 
                         t_total_end = time.perf_counter()
 
                         if profile:
-
                             print("\n" + "-" * 70)
-
                             print(
                                 f"TOTAL FIRST TILE: " f"{t_total_end - t_total:.3f} s"
                             )
-
                             print("=" * 70)
 
             # =================================================
@@ -764,11 +654,8 @@ def main():
                 psnr, ssim_score, hfen = finalize_metrics(accumulators[volume_path])
 
                 print(f"\nFinished: " f"{volume_path.name}")
-
                 print(f"  PSNR : {psnr:.4f}")
-
                 print(f"  SSIM : {ssim_score:.6f}")
-
                 print(f"  HFEN : {hfen:.6f}")
 
                 results.append(
@@ -787,15 +674,11 @@ def main():
     # =====================================================
 
     if args.with_cord:
-
         output_file = Path("mousebrain_results_with_cord.json")
-
     else:
-
         output_file = Path("mousebrain_results.json")
 
     with open(output_file, "w") as f:
-
         json.dump(results, f, indent=4)
 
     print(f"\nSaved metrics to " f"{output_file}")
@@ -807,6 +690,8 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+# Example commands:
 """python a.py \
     --with_cord \
     --folder "/media/rishabh/Extreme SSD/XU2024/test/reconstruction" \

@@ -1,12 +1,27 @@
 """
-Large-Scale HDF5 Volume Metric Evaluation (PSNR, SSIM, HFEN)
+Large-scale HDF5 volume metric evaluation using PSNR, SSIM, and HFEN z chunk wise for mousebrain.
 
-This script computes PSNR, SSIM, and HFEN between a ground truth HDF5 volume 
-and multiple reconstructed volumes without loading the entire datasets into memory. 
-It evaluates all metrics in a SINGLE PASS over the GT volume's Z-axis to minimize disk I/O.
+Main stages:
+1. Group reconstructed volumes by their base volume ID.
+2. Load the corresponding ground-truth volume.
+3. Process the volumes in Z-axis chunks with a halo for HFEN.
+4. Accumulate PSNR, SSIM, and HFEN metrics for each reconstruction.
+5. Save the final metrics as a JSON file.
+
+Input:
+    HDF5 ground-truth and reconstructed volumes containing an "image" dataset.
+
+Output:
+    JSON file containing PSNR, SSIM, and HFEN results for each reconstruction.
 
 Usage:
-    python evaluate_metrics.py --folder /path/to/reconstruction --chunk_z 18
+    python calculate_mousebrain.py --folder <PATH_TO_RECONSTRUCTION> \
+        --chunk_z <NUMBER_OF_Z_SLICES>
+
+    Optional arguments:
+        --folder <PATH_TO_RECONSTRUCTION>
+        --chunk_z <NUMBER_OF_Z_SLICES>
+        --with_cord
 """
 
 import argparse
@@ -21,15 +36,13 @@ from scipy.ndimage import gaussian_laplace
 from skimage.metrics import structural_similarity as ssim
 from tqdm import tqdm
 
-# ==========================================
-# 1. METRIC ABSTRACTIONS
-# ==========================================
+# =========================================================
+# METRIC ABSTRACTIONS
+# =========================================================
 
 
 def initialize_metrics():
-    """
-    Initializes and returns a dictionary of accumulators for PSNR, SSIM, and HFEN.
-    """
+    """Initialize accumulators for PSNR, SSIM, and HFEN."""
     return {
         "psnr_sum_sq_err": 0.0,
         "psnr_total_pixels": 0,
@@ -49,15 +62,12 @@ def update_metrics(
     sigma=1.5,
     profile=False,
 ):
-    """
-    Updates the metric accumulators for a single prediction chunk against the GT chunk.
-    Math and halo logic remain exactly identical to the original implementation.
-    """
-    # Extract normal chunk (no extra disk I/O required!)
+    """Update the metric accumulators for a single prediction chunk."""
+    # Extract the valid central region from the haloed chunks.
     gt_normal = gt_halo_chunk[valid_start:valid_end]
     pred_normal = pred_halo_chunk[valid_start:valid_end]
 
-    # --- PSNR UPDATE ---
+    # Accumulate the sum of squared errors used for PSNR.
     t0 = time.perf_counter()
     diff = gt_normal - pred_normal
     acc["psnr_sum_sq_err"] += np.sum(diff * diff, dtype=np.float64)
@@ -67,8 +77,7 @@ def update_metrics(
     if profile:
         print(f"   PSNR calculation:     {t1-t0:.3f} s")
 
-    # --- SSIM UPDATE ---
-    # SSIM is evaluated slice-by-slice along the Z-axis of the normal chunk
+    # Compute SSIM independently for each Z-slice.
     t0 = time.perf_counter()
     for i in range(gt_normal.shape[0]):
         acc["ssim_sum"] += ssim(gt_normal[i], pred_normal[i], data_range=1)
@@ -77,8 +86,7 @@ def update_metrics(
     if profile:
         print(f"   SSIM calculation:     {t1-t0:.3f} s")
 
-    # --- HFEN UPDATE ---
-    # Apply 3D Laplacian of Gaussian on the full haloed chunk
+    # Apply the 3D Laplacian of Gaussian to the full haloed chunk.
     t0 = time.perf_counter()
     pred_lap = gaussian_laplace(pred_halo_chunk, sigma=sigma, mode="reflect")
     t1 = time.perf_counter()
@@ -86,7 +94,7 @@ def update_metrics(
     if profile:
         print(f"   Pred gaussian_laplace: {t1-t0:.3f} s")
 
-    # Extract only the valid central region from the filtered chunk
+    # Accumulate HFEN over the valid central region.
     t0 = time.perf_counter()
     gt_valid = gt_lap[valid_start:valid_end]
     pred_valid = pred_lap[valid_start:valid_end]
@@ -100,18 +108,16 @@ def update_metrics(
 
 
 def finalize_metrics(acc, Z):
-    """
-    Computes and returns the final (PSNR, SSIM, HFEN) scores from the accumulators.
-    """
-    # Finalize PSNR
+    """Compute the final PSNR, SSIM, and HFEN scores."""
+    # Finalize PSNR.
     mse = acc["psnr_sum_sq_err"] / acc["psnr_total_pixels"]
     MAX_I = 1.0
     final_psnr = 10 * np.log10((MAX_I**2) / (mse + 1e-8))
 
-    # Finalize SSIM
+    # Average the slice-wise SSIM scores over the full Z-axis.
     final_ssim = acc["ssim_sum"] / Z
 
-    # Finalize HFEN
+    # Finalize HFEN from the accumulated filtered differences.
     final_hfen = np.sqrt(acc["hfen_sum_sq_diff"]) / (
         np.sqrt(acc["hfen_sum_sq_gt"]) + 1e-8
     )
@@ -125,6 +131,7 @@ def finalize_metrics(acc, Z):
 
 
 def main():
+    """Evaluate reconstructed volumes and save the resulting metrics."""
     parser = argparse.ArgumentParser(
         description="Streaming HDF5 Volume Metric Evaluator"
     )
@@ -154,7 +161,7 @@ def main():
 
     groups = defaultdict(list)
 
-    # Group prediction files by their base volume ID
+    # Group prediction files by their base volume ID.
     for volume_path in volume_files:
 
         name = volume_path.stem
@@ -193,15 +200,16 @@ def main():
             print(f"GT not found: {full_path}")
             continue
 
-        # Open GT File
+        # Open the ground-truth volume for the current reconstruction group.
         with h5py.File(full_path, "r") as f_gt:
             gt_ds = f_gt["image"]
             Z = gt_ds.shape[0]
 
+            # Define the LoG scale and corresponding Z-axis halo.
             sigma = 1.5
             halo = int(np.ceil(4 * sigma))
 
-            # Setup trackers and file handles for all predictions of this volume
+            # Initialize file handles and metric accumulators for all predictions.
             pred_handles = {}
             pred_datasets = {}
             accumulators = {}
@@ -214,9 +222,9 @@ def main():
 
             print(f"\n===== Evaluating Group: {volume_id} =====")
 
-            # ==========================================
-            # 2. ITERATE OVER Z CHUNKS (OUTER LOOP)
-            # ==========================================
+            # =========================================================
+            # ITERATE OVER Z CHUNKS
+            # =========================================================
             for z_start in tqdm(
                 range(0, Z, args.chunk_z), desc=f"Processing {volume_id}", leave=False
             ):
@@ -227,16 +235,19 @@ def main():
                     print("TIMING FIRST CHUNK")
                     print("=" * 70)
                 chunk_total_start = time.perf_counter()
-                # Calculate read boundaries for the HALO chunk
+
+                # Calculate the read boundaries including the HFEN halo.
                 read_start = max(0, z_start - halo)
                 read_end = min(Z, z_end + halo)
 
-                # Read GT halo chunk ONCE per Z-chunk block
+                # Read the ground-truth halo chunk once for all predictions.
                 t0 = time.perf_counter()
                 gt_halo_chunk = np.asarray(gt_ds[read_start:read_end], dtype=np.float32)
                 t1 = time.perf_counter()
                 if profile:
                     print(f"1. Read GT:              {t1-t0:.3f} s")
+
+                # Compute the ground-truth LoG once for the current chunk.
                 t0 = time.perf_counter()
                 gt_lap = gaussian_laplace(gt_halo_chunk, sigma=sigma, mode="reflect")
                 t1 = time.perf_counter()
@@ -247,12 +258,13 @@ def main():
                 valid_start = z_start - read_start
                 valid_end = valid_start + (z_end - z_start)
 
-                # Process all prediction files for this specific Z-chunk
+                # Process all prediction files for the current Z-axis chunk.
                 for volume_path, pred_ds in pred_datasets.items():
                     if profile:
                         print(f"\n--- Prediction: {volume_path.name} ---")
                     prediction_total_start = time.perf_counter()
-                    # Read corresponding prediction halo chunk
+
+                    # Read the corresponding prediction halo chunk.
                     t0 = time.perf_counter()
                     pred_halo_chunk = np.asarray(
                         pred_ds[read_start:read_end], dtype=np.float32
@@ -261,7 +273,8 @@ def main():
 
                     if profile:
                         print(f"3. Read prediction:      {t1-t0:.3f} s")
-                    # Update metrics for this specific prediction
+
+                    # Update the metrics for the current prediction chunk.
                     t0 = time.perf_counter()
                     update_metrics(
                         accumulators[volume_path],
@@ -277,7 +290,8 @@ def main():
 
                     if profile:
                         print(f"4. update_metrics:       {t1-t0:.3f} s")
-                    # Release prediction chunk from memory immediately
+
+                    # Release the prediction chunk before loading the next one.
                     del pred_halo_chunk
                     prediction_total_end = time.perf_counter()
 
@@ -287,7 +301,7 @@ def main():
                             f"{prediction_total_end-prediction_total_start:.3f} s"
                         )
 
-                # Release GT chunk from memory before loading the next one
+                # Release the ground-truth chunk before loading the next one.
                 del gt_halo_chunk
                 del gt_lap
                 chunk_total_end = time.perf_counter()
@@ -299,9 +313,10 @@ def main():
                         f"{chunk_total_end-chunk_total_start:.3f} s"
                     )
                     print("=" * 70 + "\n")
-            # ==========================================
-            # 3. FINALIZE METRICS & CLOSE HANDLES
-            # ==========================================
+
+            # =========================================================
+            # FINALIZE METRICS AND CLOSE FILES
+            # =========================================================
             for volume_path in files:
                 psnr, ssim_score, hfen = finalize_metrics(accumulators[volume_path], Z)
                 print(f"\nFinished: {volume_path.name}")
@@ -318,9 +333,10 @@ def main():
                     }
                 )
 
-                # Safely close the prediction file handle
+                # Close the prediction file after evaluation is complete.
                 pred_handles[volume_path].close()
 
+    # Select the output filename based on the reconstruction type.
     if args.with_cord:
         output_file = Path("mousebrain_results_with_cord.json")
     else:
@@ -333,4 +349,7 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+# Example command:
 # python calculate_mousebrain.py --with_cord --folder "/media/rishabh/Extreme SSD/XU2024/test/reconstruction"

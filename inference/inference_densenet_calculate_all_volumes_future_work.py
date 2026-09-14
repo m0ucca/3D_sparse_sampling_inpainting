@@ -40,8 +40,12 @@ from scipy.ndimage import gaussian_laplace
 from skimage.metrics import structural_similarity as ssim
 from tqdm import tqdm
 
-from src.model_densenet import (DenseNet, DenseNet_Cord, DenseNet_with_global,
-                                DenseNet_with_global_cord)
+from src.model_densenet import (
+    DenseNet,
+    DenseNet_Cord,
+    DenseNet_with_global,
+    DenseNet_with_global_cord,
+)
 
 # =========================================================
 # CONFIGURATION
@@ -115,7 +119,7 @@ def add_coordinate_channels(patch, start_coord, volume_shape):
     Returns:
         Patch with three additional normalized coordinate channels.
     """
-    #patch: (C,D,H,W)
+    # patch: (C,D,H,W)
 
     z0, y0, x0 = start_coord
     Z, Y, X = volume_shape
@@ -861,7 +865,7 @@ def main():
 if __name__ == "__main__":
     multiprocessing.set_start_method("spawn", force=True)
     main()
-    
+
 # Example commands:
 # python inference_densenet_calculate_all_volumes_future_work.py --experiment degradation
 # python inference_densenet_calculate_all_volumes_future_work.py --experiment zdown --volume_dir "/media/rishabh/Extreme SSD/Inference_experiments/only_downsampled_z/upsampled" --global_dir "/media/rishabh/Extreme SSD/Inference_experiments/only_downsampled_z/downsampled"

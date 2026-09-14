@@ -46,7 +46,6 @@ from tqdm import tqdm
 
 from src.model_densenet import DenseNet, DenseNet_with_global
 
-
 # =========================================================
 # CONFIGURATION
 # =========================================================
@@ -66,6 +65,7 @@ model_config = {
 # =========================================================
 # GAUSSIAN WEIGHTS
 # =========================================================
+
 
 def gaussian_1d(length, sigma=None):
     """
@@ -112,6 +112,7 @@ def gaussian_3d(dz, dy, dx):
 # MODEL INFERENCE
 # =========================================================
 
+
 def run_model(model, patch, g_vol):
     """
     Run inference for a single 3D input patch.
@@ -145,6 +146,7 @@ def run_model(model, patch, g_vol):
 # =========================================================
 # MAIN PIPELINE
 # =========================================================
+
 
 def main():
     """

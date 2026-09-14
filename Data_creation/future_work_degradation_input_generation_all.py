@@ -71,13 +71,13 @@ Usage:
 import argparse
 import json
 import multiprocessing
+import os
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 import h5py
 import microsim.schema as ms
 import numpy as np
-import os
 import pandas as pd
 import psfmodels as psfm
 import SimpleITK as sitk
@@ -91,7 +91,6 @@ from scipy.signal import fftconvolve
 from skimage.measure import block_reduce
 from skimage.metrics import structural_similarity as ssim
 from tqdm import tqdm
-
 
 # ==========================================================
 # DEPTH-DEPENDENT OPTICAL BLUR
@@ -480,16 +479,12 @@ def process_volume(volume_path, camera, psfs, depths, output_root, voxel_z, voxe
     output_interpolated.mkdir(parents=True, exist_ok=True)
     output_downsampled.mkdir(parents=True, exist_ok=True)
 
-    output_path_degraded = (
-        output_degraded / f"{volume_id}_degraded.h5"
-    )
+    output_path_degraded = output_degraded / f"{volume_id}_degraded.h5"
     output_path_degraded_interpolated = (
-        output_interpolated
-        / f"{volume_id}_degraded_interpolated.h5"
+        output_interpolated / f"{volume_id}_degraded_interpolated.h5"
     )
     output_path_degraded_sparse_downsampled = (
-        output_downsampled
-        / f"{volume_id}_degraded_sparse_downsampled.h5"
+        output_downsampled / f"{volume_id}_degraded_sparse_downsampled.h5"
     )
 
     # =====================================================
@@ -820,12 +815,8 @@ def calculate_psf():
     fine_nx = nx * oversample_factor
     fine_nz = nz * oversample_factor
 
-    print(
-        f"Original voxel size: Z={voxel_z:.3f}, XY={voxel_xy:.3f}"
-    )
-    print(
-        f"Fine grid voxel size: Z={fine_dz:.3f}, XY={fine_dxy:.3f}"
-    )
+    print(f"Original voxel size: Z={voxel_z:.3f}, XY={voxel_xy:.3f}")
+    print(f"Fine grid voxel size: Z={fine_dz:.3f}, XY={fine_dxy:.3f}")
 
     # ==========================================================
     # GENERATE AND BIN PSFS
@@ -988,9 +979,7 @@ def main():
     # DISCOVER INPUT VOLUMES
     # =====================================================
 
-    volume_paths = sorted(
-        Path(args.volume_dir).glob("*.h5")
-    )
+    volume_paths = sorted(Path(args.volume_dir).glob("*.h5"))
 
     # Report the number of volumes available for processing.
     print(f"Found {len(volume_paths)} volumes")

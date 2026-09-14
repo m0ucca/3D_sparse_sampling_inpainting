@@ -1,3 +1,24 @@
+"""
+Presentation-ready boxplot comparison of interpolation and DenseUNet methods.
+
+Main stages:
+1. Load metric results for interpolation, DenseUNet, and DenseUNet+Global.
+2. Configure the output directory and presentation-oriented Matplotlib styling.
+3. Define colors and metric groups for PSNR, SSIM, and HFEN.
+4. Create boxplots for H, E, and Mean metrics.
+5. Format axes, grids, backgrounds, and labels for presentation use.
+6. Save the resulting figure as a PDF.
+
+Input:
+    Parquet files containing PSNR, SSIM, and HFEN results for each method.
+
+Output:
+    PDF figure comparing metric distributions across the three methods.
+
+Usage:
+    python plot_results_densenet_inference_pp.py
+"""
+
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -8,6 +29,7 @@ from matplotlib.ticker import FormatStrFormatter
 # ==========================================================
 # LOAD DATA
 # ==========================================================
+
 overlap = 10
 
 df_interp_linear = pd.read_parquet(f"results_interpolation_overlap_{overlap}.parquet")
@@ -15,15 +37,19 @@ df_interp = pd.read_parquet(f"results_bspline_3d.parquet")
 df_local = pd.read_parquet(f"results_model_local_val_500_overlap_{overlap}.parquet")
 df_global = pd.read_parquet(f"results_model_global_overlap_{overlap}.parquet")
 
+
 # ==========================================================
 # OUTPUT DIRECTORY
 # ==========================================================
+
 image_dir = Path("/home/rishabh/Desktop/3D_sparse_sampling_inpainting/images")
 image_dir.mkdir(exist_ok=True)
+
 
 # ==========================================================
 # MATPLOTLIB SETTINGS
 # ==========================================================
+
 plt.rcParams.update(
     {
         "text.usetex": False,
@@ -38,27 +64,33 @@ plt.rcParams.update(
     }
 )
 
+
 # ==========================================================
 # COLORS
 # ==========================================================
+
 colors = [
     (0.600, 0.600, 0.600),  # Interpolation
     (0.631, 0.772, 0.902),  # DenseUNet
     (0.129, 0.317, 0.556),  # DenseUNet+Global
 ]
 
+
 # ==========================================================
 # CONFIGURATION
 # ==========================================================
+
 metric_groups = [
     ("3D PSNR (dB) $\\uparrow$", ["psnr_h", "psnr_e", "psnr_mean"]),
     ("3D SSIM (A.U.) $\\uparrow$", ["ssim_h", "ssim_e", "ssim_mean"]),
     ("3D HFEN (A.U.) $\\downarrow$", ["hfen_h", "hfen_e", "hfen_mean"]),
 ]
 
+
 # ==========================================================
 # FIGURE
 # ==========================================================
+
 fig, axes = plt.subplots(1, 3, figsize=(9.30, 4.57))
 
 plt.subplots_adjust(
@@ -68,6 +100,7 @@ plt.subplots_adjust(
     top=1,
     wspace=0.35,
 )
+
 
 # ==========================================================
 # CREATE PLOTS
@@ -89,16 +122,12 @@ fig.legend(
 
 for ax, (ylabel, metrics) in zip(axes, metric_groups):
 
-    # ------------------------------------------------------
-    # alternating background
-    # ------------------------------------------------------
-
-    # Hintergrund
+    # Alternate the background shading between H, E, and Mean groups.
     ax.axvspan(0.5, 3.5, color="#F5F5F5", zorder=0)
     ax.axvspan(3.5, 6.5, color="white", zorder=0)
     ax.axvspan(6.5, 9.5, color="#F5F5F5", zorder=0)
 
-    # Grid
+    # Configure the grid below the plotted boxplots.
     ax.set_axisbelow(True)
     ax.grid(
         axis="y",
@@ -110,6 +139,7 @@ for ax, (ylabel, metrics) in zip(axes, metric_groups):
     data = []
 
     for metric in metrics:
+
         data.extend(
             [
                 df_interp[metric],
@@ -120,6 +150,7 @@ for ax, (ylabel, metrics) in zip(axes, metric_groups):
 
     positions = [1, 2, 3, 4, 5, 6, 7, 8, 9]
 
+    # Create one boxplot for each method and metric group.
     bp = ax.boxplot(
         data,
         positions=positions,
@@ -147,15 +178,12 @@ for ax, (ylabel, metrics) in zip(axes, metric_groups):
         ),
     )
 
-    # ------------------------------------------------------
-    # color boxes
-    # ------------------------------------------------------
+    # Color boxes according to the corresponding method.
     for i, box in enumerate(bp["boxes"]):
+
         box.set_facecolor(colors[i % 3])
 
-    # ------------------------------------------------------
-    # formatting
-    # ------------------------------------------------------
+    # Configure the plot grid and axis appearance.
     ax.grid(
         axis="y",
         linestyle=":",
@@ -178,10 +206,14 @@ for ax, (ylabel, metrics) in zip(axes, metric_groups):
     ax.set_ylabel(ylabel, labelpad=2)
 
     if "SSIM" in ylabel:
+
         ax.yaxis.set_major_formatter(FormatStrFormatter("%.2f"))
+
+
 # ==========================================================
 # SAVE
 # ==========================================================
+
 plt.savefig(
     image_dir / f"boxplots_overlap_{overlap}_presentation.pdf",
 )

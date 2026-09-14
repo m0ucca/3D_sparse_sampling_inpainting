@@ -1,3 +1,28 @@
+"""
+RePaint Patch Reconstruction and Visualization
+-----------------------------------------------
+Reconstructs a selected H&E patch with a trained RePaint diffusion model
+and visualizes the ground-truth and predicted volumes in Napari.
+
+Input:
+- HDF5 volume containing sparse H and E channels.
+- HDF5 volume containing the corresponding full ground-truth channels.
+- Trained RePaint model checkpoint.
+- JSON file containing patch coordinates.
+
+Output:
+- Interactive 3D Napari visualization of ground-truth and reconstructed patches.
+
+Usage:
+python inference_repaint_visualize_patch.py
+
+Optional arguments:
+    --model_path <PATH_TO_MODEL>
+    --volume <PATH_TO_SPARSE_VOLUME>
+    --coords_path <PATH_TO_COORDINATES>
+    --index <PATCH_INDEX>
+"""
+
 import argparse
 import json
 import re
@@ -10,9 +35,13 @@ import numpy as np
 import torch
 from tqdm import tqdm
 
-from src.gaussian_diffusion_repaint import (GaussianDiffusion, LossType,
-                                            ModelMeanType, ModelVarType,
-                                            get_named_beta_schedule)
+from src.gaussian_diffusion_repaint import (
+    GaussianDiffusion,
+    LossType,
+    ModelMeanType,
+    ModelVarType,
+    get_named_beta_schedule,
+)
 from src.model_repaint import Diff
 
 # =========================================================
@@ -21,7 +50,7 @@ from src.model_repaint import Diff
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
 model_config = {
-    "channels": "HE",  # IMPORTANT: now supports H, E, HE
+    "channels": "HE",  # Supports H, E, and HE input channels.
     "image_size": 128,
     "model_channels": 32,
     "num_res_blocks": 2,
@@ -78,14 +107,31 @@ conf = Config(
 
 
 # =========================================================
-# CALCULATE MASK
+# MASK CREATION
 # =========================================================
 def create_mask(z_start, depth, height, width, channels, stride=5):
+    """
+    Create a mask identifying the known z-slices in a sparse volume.
+
+    Args:
+        z_start: Global z-coordinate of the patch.
+        depth: Depth of the patch.
+        height: Height of the patch.
+        width: Width of the patch.
+        channels: Number of input channels.
+        stride: Distance between known z-slices.
+
+    Returns:
+        Binary mask with shape (channels, depth, height, width).
+    """
     mask = np.zeros((channels, depth, height, width), dtype=np.float32)
+
+    # Mark globally sampled z-slices as known for all channels.
     for local_z in range(depth):
         global_z = z_start + local_z
         if global_z % stride == 0:
             mask[:, local_z, :, :] = 1.0
+
     return mask
 
 
@@ -94,8 +140,20 @@ def create_mask(z_start, depth, height, width, channels, stride=5):
 # =========================================================
 def load_patch(f, z, y, x, dz, dy, dx, channels):
     """
-    Loads a 3D patch from H5 file.
-    Supports H, E, HE channels.
+    Load a 3D patch from an HDF5 volume.
+
+    Args:
+        f: Open HDF5 file handle.
+        z: Starting z-coordinate of the patch.
+        y: Starting y-coordinate of the patch.
+        x: Starting x-coordinate of the patch.
+        dz: Patch depth.
+        dy: Patch height.
+        dx: Patch width.
+        channels: Channel configuration, either H, E, or HE.
+
+    Returns:
+        Loaded patch as a float32 NumPy array.
     """
     if channels == "H":
         return f["H"][z : z + dz, y : y + dy, x : x + dx].astype(np.float32)
@@ -112,21 +170,31 @@ def load_patch(f, z, y, x, dz, dy, dx, channels):
 # =========================================================
 def run_model(model, diffusion, patch_tensor, mask_tensor):
     """
-    Runs inference for a single patch.
+    Reconstruct a single sparse patch using the RePaint diffusion process.
+
+    Args:
+        model: Trained RePaint diffusion model.
+        diffusion: Configured Gaussian diffusion process.
+        patch_tensor: Normalized sparse input patch with batch dimension.
+        mask_tensor: Binary mask identifying known input voxels.
+
+    Returns:
+        Reconstructed patch in the normalized [0, 1] range.
     """
     result = diffusion.p_sample_loop(
         model,
         shape=patch_tensor.shape,
         model_kwargs={"gt": patch_tensor, "gt_keep_mask": mask_tensor},
         device=device,
-        progress=True,  # Progressbar für Diffusions-Schritte bleibt aktiv
+        progress=True,  # Keep the diffusion-step progress bar enabled.
         return_all=False,
         conf=conf,
     )
 
     pred = result.detach().cpu().numpy()
-    pred = pred[0]  # removes batch dim
-    # [-1,1] -> [0,1]
+    pred = pred[0]  # Remove the batch dimension.
+
+    # Convert the model output from [-1, 1] back to [0, 1].
     pred = (pred + 1.0) / 2.0
     pred = np.clip(pred, 0, 1)
 
@@ -178,6 +246,7 @@ def main():
     with open(args.coords_path, "r") as f:
         meta = json.load(f)
 
+    # Select patch metadata belonging to the requested volume.
     meta = [m for m in meta if m["volume_id"] == volume_id]
 
     if len(meta) == 0:
@@ -254,7 +323,8 @@ def main():
     print(f"\nReconstructing patch...")
 
     patch_tensor = torch.from_numpy(sparse_patch).unsqueeze(0).to(device)
-    # [0,1] -> [-1,1]
+
+    # Convert normalized input data from [0, 1] to the model range [-1, 1].
     patch_tensor = patch_tensor * 2.0 - 1.0
 
     C, D, H, W = sparse_patch.shape
@@ -264,7 +334,7 @@ def main():
     pred_patch = run_model(model, diffusion, patch_tensor, mask_tensor)
 
     # =====================================================
-    # VISUALIZATION (NAPARI ISO RENDERING)
+    # VISUALIZATION
     # =====================================================
     print("Launching Napari...")
 
@@ -274,7 +344,7 @@ def main():
     viewer.scale_bar.visible = True
     viewer.scale_bar.unit = "µm"
 
-    # HE Channels
+    # Display H and E channels separately for 3D visualization.
     if model_config["channels"] == "HE":
         viewer.add_image(
             gt_patch[0],
@@ -295,7 +365,8 @@ def main():
             iso_threshold=0.2,
             scale=voxel_size,
         )
-        # PREDICTION
+
+        # Add the reconstructed H and E channels.
         viewer.add_image(
             pred_patch[0],
             name="Pred H",
@@ -315,7 +386,8 @@ def main():
             iso_threshold=0.2,
             scale=voxel_size,
         )
-    # H Only Channel
+
+    # Display only the H channel.
     elif model_config["channels"] == "H":
         viewer.add_image(
             gt_patch,
@@ -335,7 +407,8 @@ def main():
             iso_threshold=0.2,
             scale=voxel_size,
         )
-    # E Only Channel
+
+    # Display only the E channel.
     elif model_config["channels"] == "E":
         viewer.add_image(
             gt_patch,

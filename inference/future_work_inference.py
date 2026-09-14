@@ -17,17 +17,15 @@ Output:
     Tagged JSON metrics file and interactive Napari visualization.
 
 Usage:
-    python future_work_inference.py --volume <INPUT_VOLUME> \
-        --downsampled_path <GLOBAL_VOLUME> --tag <TAG>
+    python train_INR.py
 
     Optional arguments:
-        --model_path_local <PATH_TO_LOCAL_CHECKPOINT>
-        --model_path_global <PATH_TO_GLOBAL_CHECKPOINT>
-        --volume <PATH_TO_INPUT_VOLUME>
-        --coords_path <PATH_TO_COORDINATES>
-        --downsampled_path <PATH_TO_GLOBAL_VOLUME>
-        --tag <TAG>
-        --sparse
+        --selection <PATH_TO_SELECTION_JSON>
+        --data_dir <PATH_TO_FULL_SUBVOLUMES>
+        --step <SPARSE_SLICE_SPACING>
+        --output_dir <OUTPUT_DIRECTORY>
+        --epochs <NUMBER_OF_EPOCHS>
+        --batch_size <BATCH_SIZE>
 """
 
 import argparse

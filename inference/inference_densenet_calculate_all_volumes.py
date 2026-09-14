@@ -43,8 +43,12 @@ from scipy.ndimage import gaussian_laplace
 from skimage.metrics import structural_similarity as ssim
 from tqdm import tqdm
 
-from src.model_densenet import (DenseNet, DenseNet_Cord, DenseNet_with_global,
-                                DenseNet_with_global_cord)
+from src.model_densenet import (
+    DenseNet,
+    DenseNet_Cord,
+    DenseNet_with_global,
+    DenseNet_with_global_cord,
+)
 
 # =========================================================
 # CONFIGURATION
@@ -876,6 +880,6 @@ if __name__ == "__main__":
     multiprocessing.set_start_method("spawn", force=True)
     main()
 
-#Example commands:
+# Example commands:
 # python inference_densenet_calculate_all_volumes.py
 # python inference_densenet_calculate_all_volumes.py --with_cord --model_path_local "/home/rishabh/Desktop/3D_sparse_sampling_inpainting/densenet_cord_exps_new/best_model.pth" --model_path_global "/home/rishabh/Desktop/3D_sparse_sampling_inpainting/densenet_with_global_cord_exps_new/best_model.pth"

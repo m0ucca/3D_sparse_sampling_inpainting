@@ -43,8 +43,12 @@ from scipy.ndimage import gaussian_laplace
 from skimage.metrics import structural_similarity as ssim
 from tqdm import tqdm
 
-from src.model_densenet import (DenseNet, DenseNet_Cord, DenseNet_with_global,
-                                DenseNet_with_global_cord)
+from src.model_densenet import (
+    DenseNet,
+    DenseNet_Cord,
+    DenseNet_with_global,
+    DenseNet_with_global_cord,
+)
 
 # =========================================================
 # CONFIG

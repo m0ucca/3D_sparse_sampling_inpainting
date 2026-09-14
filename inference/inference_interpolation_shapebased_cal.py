@@ -1,11 +1,32 @@
 """
-Shape-Based Interpolation (SBI) & Shape-Based Averaging (SBA)
-for Multidimensional Grey-Level Images.
+Shape-Based Interpolation (SBI) and Shape-Based Averaging (SBA)
+---------------------------------------------------------------
+Reconstructs sparsely sampled H&E volumes using shape-based interpolation
+and evaluates the reconstruction quality using PSNR, SSIM, and HFEN.
 
 Reference:
-    Grevera, G. J., & Udupa, J. K. (1996). 
-    Shape-Based Interpolation of Multidimensional Grey-Level Images. 
+    Grevera, G. J., & Udupa, J. K. (1996).
+    Shape-Based Interpolation of Multidimensional Grey-Level Images.
     IEEE Transactions on Medical Imaging, 15(6), 881–892.
+
+Input:
+    - JSON file containing selected H&E volume paths.
+    - HDF5 volumes containing H and E channels.
+    - Sparse sampling interval along the z-axis.
+
+Output:
+    - Per-volume metrics saved as Parquet and CSV.
+    - Aggregate mean and standard deviation saved as JSON.
+    - Printed summary of H, E, and mean H&E metrics.
+
+Usage:
+    python inference_interpolation_shapebased_cal.py
+
+    Optional arguments:
+        --selection <PATH_TO_SELECTION_JSON>
+        --step <SPARSE_SAMPLING_STEP>
+        --output_dir <PATH_TO_OUTPUT>
+        --num_workers <NUMBER_OF_PROCESSES>
 """
 
 import argparse
@@ -21,17 +42,20 @@ from scipy.ndimage import distance_transform_edt, gaussian_laplace
 from skimage.metrics import structural_similarity as ssim
 from tqdm import tqdm
 
+# =========================================================
+# SHAPE-BASED INTERPOLATION
+# =========================================================
+
 
 def quantize_slice(slice_float: np.ndarray) -> np.ndarray:
     """
-    Step 1: Quantization
-    Converts a float32 slice in range [0, 1] to uint8 [0, 255].
+    Convert a normalized grayscale slice from float32 to uint8.
 
     Args:
-        slice_float: 2D array of shape (H, W), dtype float32.
+        slice_float: Input 2D slice with values in the range [0, 1].
 
     Returns:
-        2D array of shape (H, W), dtype uint8.
+        Quantized 2D slice with dtype uint8 and values in the range [0, 255].
     """
     clipped = np.clip(slice_float, 0.0, 1.0)
     return np.round(clipped * 255.0).astype(np.uint8)
@@ -39,19 +63,14 @@ def quantize_slice(slice_float: np.ndarray) -> np.ndarray:
 
 def lift_slice(slice_uint8: np.ndarray, num_levels: int = 256) -> np.ndarray:
     """
-    Step 2: Lifting
-    Lifts a 2D gray-level image into a 3D binary volume of shape (num_levels, H, W).
-    For a pixel with gray value g, creates a column of ones of height g.
-
-    Vectorized Implementation:
-        Compares grid of levels (256, 1, 1) against slice (1, H, W).
+    Lift a grayscale slice into a binary volume along the gray-level axis.
 
     Args:
-        slice_uint8: 2D array of shape (H, W), dtype uint8.
-        num_levels: Number of discrete gray levels (default 256).
+        slice_uint8: Input 2D slice with shape (H, W) and dtype uint8.
+        num_levels: Number of discrete gray levels used for lifting.
 
     Returns:
-        3D boolean array of shape (num_levels, H, W).
+        3D boolean array with shape (num_levels, H, W).
     """
     levels = np.arange(num_levels, dtype=np.uint16)[:, None, None]
     return levels < slice_uint8[None, :, :]
@@ -59,24 +78,16 @@ def lift_slice(slice_uint8: np.ndarray, num_levels: int = 256) -> np.ndarray:
 
 def compute_signed_distance(lifted_binary: np.ndarray) -> np.ndarray:
     """
-    Step 3: Signed Distance Transform (3D EDT)
-    Computes the 3D Euclidean signed distance transform of the lifted binary volume.
-
-    Formula:
-        signed_distance = inside - outside
-        inside  = distance to nearest background (0)
-        outside = distance to nearest foreground (1)
+    Compute the signed distance transform of a lifted binary volume.
 
     Args:
-        lifted_binary: 3D boolean array of shape (256, H, W).
+        lifted_binary: 3D boolean volume with shape (num_levels, H, W).
 
     Returns:
-        3D float32 array of shape (256, H, W) containing signed distance values.
+        3D float32 signed distance field with the same shape as the input.
     """
-    # Distance inside foreground (1s) to nearest background (0s)
+    # Calculate distances inside the foreground and outside the foreground.
     inside = distance_transform_edt(lifted_binary).astype(np.float32)
-
-    # Distance outside foreground (0s) to nearest foreground (1s)
     outside = distance_transform_edt(~lifted_binary).astype(np.float32)
 
     return inside - outside
@@ -86,16 +97,15 @@ def interpolate_distance_fields(
     sdt0: np.ndarray, sdt1: np.ndarray, alpha: float
 ) -> np.ndarray:
     """
-    Step 4: Distance Field Linear Interpolation
-    Linearly interpolates two 3D signed distance fields.
+    Linearly interpolate two signed distance fields.
 
     Args:
-        sdt0: Signed distance transform at slice k.
-        sdt1: Signed distance transform at slice k + stride.
-        alpha: Fractional interpolation weight in range (0, 1).
+        sdt0: Signed distance field of the first known slice.
+        sdt1: Signed distance field of the second known slice.
+        alpha: Interpolation weight between 0.0 and 1.0.
 
     Returns:
-        3D float32 array of shape (256, H, W).
+        Interpolated signed distance field with the same shape as the inputs.
     """
     return (1.0 - alpha) * sdt0 + alpha * sdt1
 
@@ -104,15 +114,14 @@ def threshold_distance_field(
     sdt_interp: np.ndarray, zero_is_fg: bool = False
 ) -> np.ndarray:
     """
-    Step 5: Thresholding
-    Converts interpolated distance field back to a binary volume.
+    Convert an interpolated signed distance field into a binary volume.
 
     Args:
         sdt_interp: Interpolated signed distance field.
-        zero_is_fg: False for SB0 (distance > 0), True for SB1 (distance >= 0).
+        zero_is_fg: Whether zero-valued distances are treated as foreground.
 
     Returns:
-        3D boolean array of shape (256, H, W).
+        3D boolean volume obtained by thresholding the distance field.
     """
     if zero_is_fg:
         return sdt_interp >= 0.0
@@ -121,15 +130,13 @@ def threshold_distance_field(
 
 def collapse_lifted(lifted_binary: np.ndarray) -> np.ndarray:
     """
-    Step 6: Collapse
-    Reverses the lifting operation. The reconstructed gray level equals
-    the height of ones in the binary column (sum along level axis).
+    Collapse a lifted binary volume back into a grayscale image.
 
     Args:
-        lifted_binary: 3D boolean array of shape (256, H, W).
+        lifted_binary: 3D boolean volume with shape (num_levels, H, W).
 
     Returns:
-        2D uint8 array of shape (H, W).
+        2D uint8 grayscale slice with shape (H, W).
     """
     return np.sum(lifted_binary, axis=0).astype(np.uint8)
 
@@ -138,31 +145,30 @@ def reconstruct_slice_sba(
     sdt0: np.ndarray, sdt1: np.ndarray, alpha: float
 ) -> np.ndarray:
     """
-    Step 7: Shape-Based Averaging (SBA)
-    Computes both SB0 and SB1 variants, collapses them, and returns their average.
+    Reconstruct one slice using Shape-Based Averaging.
 
     Args:
-        sdt0: Signed distance field at k_start.
-        sdt1: Signed distance field at k_end.
-        alpha: Interpolation fraction between 0.0 and 1.0.
+        sdt0: Signed distance field of the first known slice.
+        sdt1: Signed distance field of the second known slice.
+        alpha: Interpolation weight between 0.0 and 1.0.
 
     Returns:
-        2D float32 array of shape (H, W), normalized in [0, 1].
+        Reconstructed 2D float32 slice normalized to the range [0, 1].
     """
     sdt_interp = interpolate_distance_fields(sdt0, sdt1, alpha)
 
-    # SB0 variant (zero treated as background)
+    # Compute the SB0 variant, where zero is treated as background.
     bin_sb0 = threshold_distance_field(sdt_interp, zero_is_fg=False)
     gray_sb0 = collapse_lifted(bin_sb0).astype(np.float32)
 
-    # SB1 variant (zero treated as foreground)
+    # Compute the SB1 variant, where zero is treated as foreground.
     bin_sb1 = threshold_distance_field(sdt_interp, zero_is_fg=True)
     gray_sb1 = collapse_lifted(bin_sb1).astype(np.float32)
 
-    # Average of SB0 and SB1
+    # Average the two shape-based reconstructions.
     sba_gray = (gray_sb0 + gray_sb1) / 2.0
 
-    # Map uint8 range [0, 255] back to float32 [0, 1]
+    # Map the uint8 gray-level range [0, 255] back to [0, 1].
     return sba_gray / 255.0
 
 
@@ -170,15 +176,15 @@ def interpolate_between_slices(
     slice_start: np.ndarray, slice_end: np.ndarray, num_intermediate: int
 ):
     """
-    Interpolates missing slices between two known slices.
+    Interpolate missing slices between two known slices.
 
     Args:
-        slice_start: (H,W) first known slice
-        slice_end: (H,W) second known slice
-        num_intermediate: number of slices to generate
+        slice_start: First known 2D slice.
+        slice_end: Second known 2D slice.
+        num_intermediate: Number of intermediate slices to reconstruct.
 
     Returns:
-        Array of shape (num_intermediate,H,W)
+        Stack of reconstructed slices with shape (num_intermediate, H, W).
     """
     print(f"computing first distance transform", flush=True)
     sdt_start = compute_signed_distance(lift_slice(quantize_slice(slice_start)))
@@ -187,6 +193,7 @@ def interpolate_between_slices(
 
     interpolated = []
 
+    # Reconstruct each intermediate slice using its relative position.
     for i in range(1, num_intermediate + 1):
 
         alpha = i / (num_intermediate + 1)
@@ -199,18 +206,27 @@ def interpolate_between_slices(
 
 
 def reconstruct_volume(volume, stride=5):
+    """
+    Reconstruct a volume from sparsely sampled z-slices.
 
+    Args:
+        volume: Input H&E channel with shape (Z, H, W).
+        stride: Sampling interval between known z-slices.
+
+    Returns:
+        Reconstructed volume with the same shape as the input.
+    """
     D, H, W = volume.shape
 
     output = np.zeros_like(volume)
 
     known_indices = list(range(0, D, stride))
 
-    # copy known slices
+    # Preserve the original known slices at their physical z-positions.
     for z in known_indices:
         output[z] = volume[z]
 
-    # first STD
+    # Compute the signed distance field for the first known slice.
     z0 = known_indices[0]
 
     sdt_start = compute_signed_distance(lift_slice(quantize_slice(volume[z0])))
@@ -220,17 +236,17 @@ def reconstruct_volume(volume, stride=5):
         z0 = known_indices[idx]
         z1 = known_indices[idx + 1]
 
-        # next STD only calcualted once
+        # Compute the signed distance field for the next known slice once.
         sdt_end = compute_signed_distance(lift_slice(quantize_slice(volume[z1])))
 
-        # get missing slcies
+        # Reconstruct the missing slices between the two known slices.
         for i in range(1, stride):
 
             alpha = i / stride
 
             output[z0 + i] = reconstruct_slice_sba(sdt_start, sdt_end, alpha)
 
-        # end std becomes start std
+        # Reuse the current end field as the start field for the next interval.
         sdt_start = sdt_end
 
     return output
@@ -242,16 +258,26 @@ def reconstruct_volume(volume, stride=5):
 
 
 def psnr(gt, pred):
-
+    """Calculate the peak signal-to-noise ratio between ground truth and prediction."""
     mse = np.mean((gt - pred) ** 2)
 
     return 10 * np.log10(1**2 / (mse + 1e-8))
 
 
 def ssim_3d(gt, pred):
+    """
+    Calculate the mean slice-wise structural similarity over the z-axis.
 
+    Args:
+        gt: Ground-truth volume with shape (Z, H, W).
+        pred: Predicted volume with the same shape as the ground truth.
+
+    Returns:
+        Mean SSIM across all z-slices.
+    """
     scores = []
 
+    # Calculate 2D SSIM independently for each z-slice.
     for z in range(gt.shape[0]):
 
         scores.append(ssim(gt[z], pred[z], data_range=1))
@@ -260,7 +286,18 @@ def ssim_3d(gt, pred):
 
 
 def hfen_3d(gt, pred, sigma=1.5):
+    """
+    Calculate the high-frequency error norm using a Laplacian-of-Gaussian filter.
 
+    Args:
+        gt: Ground-truth volume with shape (Z, H, W).
+        pred: Predicted volume with the same shape as the ground truth.
+        sigma: Standard deviation of the Gaussian kernel.
+
+    Returns:
+        HFEN value measuring the difference between high-frequency structures.
+    """
+    # Apply the Laplacian-of-Gaussian filter to emphasize high-frequency structures.
     gt_log = gaussian_laplace(gt, sigma)
     pred_log = gaussian_laplace(pred, sigma)
 
@@ -268,9 +305,44 @@ def hfen_3d(gt, pred, sigma=1.5):
 
 
 # =========================================================
+# LOAD VOLUME
+# =========================================================
+
+
+def load_volume(path):
+    """
+    Load the H and E channels from an HDF5 volume.
+
+    Args:
+        path: Path to the input HDF5 volume.
+
+    Returns:
+        Tuple containing the H and E channels as float32 arrays.
+    """
+    # Load both normalized H&E channels into memory for reconstruction.
+    with h5py.File(path, "r") as f:
+
+        h = f["H"][:].astype(np.float32)
+        e = f["E"][:].astype(np.float32)
+    return h, e
+
+
+# =========================================================
 # PROCESS VOLUME
 # =========================================================
+
+
 def process_volume(volume_path, args):
+    """
+    Reconstruct one H&E volume and calculate evaluation metrics.
+
+    Args:
+        volume_path: Path to the input HDF5 volume.
+        args: Parsed command-line arguments containing reconstruction settings.
+
+    Returns:
+        Dictionary containing H, E, and mean PSNR, SSIM, and HFEN metrics.
+    """
     volume_id = volume_path.stem
 
     print(f"{volume_id}: loading", flush=True)
@@ -322,15 +394,8 @@ def process_volume(volume_path, args):
 # =========================================================
 # MAIN
 # =========================================================
-def load_volume(path):
-    with h5py.File(path, "r") as f:
-
-        h = f["H"][:].astype(np.float32)
-        e = f["E"][:].astype(np.float32)
-    return h, e
-
-
 def main():
+    """Evaluate shape-based reconstructions for all selected volumes."""
 
     parser = argparse.ArgumentParser()
     parser.add_argument(
@@ -352,6 +417,7 @@ def main():
     with open(args.selection) as f:
         selection = json.load(f)
 
+    # Extract the selected volume paths from the JSON configuration.
     volume_paths = [Path(item["path"]) for item in selection["selection"]]
     with ProcessPoolExecutor(max_workers=args.num_workers) as executor:
         results = list(
@@ -369,6 +435,7 @@ def main():
     df.to_parquet(output_dir / f"results_ShapeInterpolation.parquet", index=False)
     df.to_csv(output_dir / f"results_ShapeInterpolation.csv", index=False)
 
+    # Calculate mean and standard deviation across all processed volumes.
     summary = {}
 
     for metric in [
@@ -387,6 +454,7 @@ def main():
         summary[f"{metric}_std"] = float(df[metric].std())
 
     def print_summary(name):
+        """Print the aggregated evaluation metrics for the processed volumes."""
 
         print(f"\n=== {name} ===")
 
@@ -411,6 +479,7 @@ def main():
             f"HFEN : {summary[f'hfen_mean_mean']:.4f} ± {summary[f'hfen_mean_std']:.4f}"
         )
 
+    # Print and save the final aggregate evaluation summary.
     print_summary("ShapeInterpolation")
     with open(output_dir / "summary_ShapeInterpolation.json", "w") as f:
         json.dump(summary, f, indent=4)

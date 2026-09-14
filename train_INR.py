@@ -1,3 +1,25 @@
+"""
+Train implicit neural representations (INRs) for sparse-slice H&E reconstruction.
+
+Main stages:
+    - Load the selected H&E volumes and construct sparse training data.
+    - Normalize spatial coordinates to the [0, 1] range.
+    - Train a WIRE-based INR on known z-slices.
+    - Validate on fixed missing z-slices using L1 loss and PSNR.
+    - Save the best model checkpoint for each volume.
+
+Input:
+    - JSON file containing the selected volume filenames.
+    - Full H&E HDF5 subvolumes containing `H` and `E` datasets.
+
+Output:
+    - One `.pth` checkpoint per successfully trained volume.
+    - Training and validation metrics logged to Weights & Biases.
+
+Usage:
+    CUDA_VISIBLE_DEVICES=0 python train_INR.py
+"""
+
 import argparse
 import json
 import math
@@ -18,6 +40,7 @@ import wandb
 
 
 def parse_args():
+    """Parse command-line arguments for INR training."""
 
     parser = argparse.ArgumentParser()
 
@@ -52,6 +75,7 @@ def parse_args():
 
 
 def load_selection(path):
+    """Load the selected volume entries from the JSON file."""
 
     with open(path, "r") as f:
         data = json.load(f)
@@ -62,7 +86,11 @@ def load_selection(path):
 # ============================================================
 # METRIC
 # ============================================================
+
+
 def psnr(gt, pred, max_val=1.0):
+    """Compute peak signal-to-noise ratio between target and prediction."""
+
     mse = torch.mean((gt - pred) ** 2)
     return 10 * torch.log10((max_val**2) / (mse + 1e-8))
 
@@ -73,6 +101,7 @@ def psnr(gt, pred, max_val=1.0):
 
 
 def create_sparse_training_data(volume_path, step, num_val_slices=20):
+    """Create coordinate-value pairs for known and held-out z-slices."""
 
     with h5py.File(volume_path, "r") as f:
 
@@ -85,12 +114,14 @@ def create_sparse_training_data(volume_path, step, num_val_slices=20):
     # Training slices
     # -----------------------------
 
+    # Use regularly spaced z-slices as the sparse training observations.
     train_z = np.arange(0, z_dim, step)
 
     # -----------------------------
     # Validation slices (fixed)
     # -----------------------------
 
+    # Select reproducible missing slices that are excluded from training.
     missing_z = np.array([z for z in range(z_dim) if z % step != 0])
 
     rng = np.random.default_rng(42)
@@ -101,6 +132,7 @@ def create_sparse_training_data(volume_path, step, num_val_slices=20):
 
     def create_points(z_indices):
 
+        # Generate voxel coordinates and corresponding H&E values.
         z, y, x = np.meshgrid(
             z_indices, np.arange(y_dim), np.arange(x_dim), indexing="ij"
         )
@@ -125,14 +157,17 @@ def create_sparse_training_data(volume_path, step, num_val_slices=20):
 # ============================================================
 # INR MODEL
 # ============================================================
+
+
 """
-Model BAsed on https://github.com/INR4MICCAI/INRTutorial/blob/main/INR_Tutorial.ipynb
+Model based on https://github.com/INR4MICCAI/INRTutorial/blob/main/INR_Tutorial.ipynb
 """
 
 
 class WIRELayer(nn.Module):
     """
-    Implicit representation with Gabor nonlinearity
+    Implicit representation layer with a Gabor nonlinearity.
+
     Implementation based on https://github.com/vishwa91/wire
     """
 
@@ -145,12 +180,14 @@ class WIRELayer(nn.Module):
         **kwargs,
     ):
         super().__init__()
-        self.omega_0 = wire_omega  # Frequency of wavelet
-        self.scale_0 = wire_sigma  # Width of wavelet
+        self.omega_0 = wire_omega  # Gabor frequency parameter.
+        self.scale_0 = wire_sigma  # Gabor scale parameter.
         self.freqs = nn.Linear(in_size, out_size, bias=True)
         self.scale = nn.Linear(in_size, out_size, bias=True)
 
     def forward(self, x):
+        """Apply the frequency and scale transformations with a Gabor nonlinearity."""
+
         omega = self.omega_0 * self.freqs(x)
         scale = self.scale(x) * self.scale_0
         x = torch.cos(omega) * torch.exp(-(scale * scale))
@@ -158,6 +195,7 @@ class WIRELayer(nn.Module):
 
 
 class INR(torch.nn.Module):
+    """Coordinate-based implicit neural representation network."""
 
     def __init__(
         self,
@@ -177,20 +215,24 @@ class INR(torch.nn.Module):
         self.layers = nn.ModuleList(a)
 
     def forward(self, x: torch.Tensor):
+        """Map normalized spatial coordinates to the predicted H&E values."""
+
         for layer in self.layers:
             x = layer(x)
         return x
 
 
 def initialize_wire_weights(network: INR, omega: float):
-    """See SIREN paper supplement Sec. 1.5 for discussion"""
+    """Initialize WIRE layers using frequency-dependent weight ranges."""
+
     old_weights = network.layers[1].freqs.weight.clone()
     with torch.no_grad():
-        # First layer initialization
+        # Initialize the first WIRE layer with input-dependent bounds.
         num_input = network.layers[0].freqs.weight.size(-1)
         network.layers[0].freqs.weight.uniform_(-1 / num_input, 1 / num_input)
         network.layers[0].scale.weight.uniform_(-1 / num_input, 1 / num_input)
-        # Subsequent layer initialization based on omega parameter
+
+        # Initialize subsequent WIRE layers according to the frequency parameter.
         for layer in network.layers[1:-1]:
             num_input = layer.freqs.weight.size(-1)
             layer.freqs.weight.uniform_(
@@ -199,13 +241,14 @@ def initialize_wire_weights(network: INR, omega: float):
             layer.scale.weight.uniform_(
                 -math.sqrt(6 / num_input) / omega, math.sqrt(6 / num_input) / omega
             )
-        # Final linear layer also uses initialization based on omega parameter
+
+        # Initialize the final linear reconstruction layer with the same scaling rule.
         num_input = network.layers[-1].weight.size(-1)
         network.layers[-1].weight.uniform_(
             -math.sqrt(6 / num_input) / omega, math.sqrt(6 / num_input) / omega
         )
 
-    # Verify that weights did indeed change
+    # Verify that weights did indeed change.
     new_weights = network.layers[1].freqs.weight
     assert (old_weights - new_weights).abs().sum() > 0.0
 
@@ -216,6 +259,8 @@ def initialize_wire_weights(network: INR, omega: float):
 
 
 def train_single_INR(volume_path, output_path, config, device):
+    """Train and validate an INR for one H&E volume."""
+
     wandb.init(
         project="3D_sparse_sampling_inpainting",
         job_type="training_INR",
@@ -229,7 +274,7 @@ def train_single_INR(volume_path, output_path, config, device):
         create_sparse_training_data(volume_path, config["step"])
     )
 
-    # normalize coordinates 0-1
+    # Normalize spatial coordinates independently by the corresponding volume extent.
     norm = np.array(
         [volume_shape[1] - 1, volume_shape[2] - 1, volume_shape[3] - 1],
         dtype=np.float32,
@@ -238,6 +283,7 @@ def train_single_INR(volume_path, output_path, config, device):
     train_coords = train_coords / norm
     val_coords = val_coords / norm
 
+    # Move training and validation data to the selected device.
     train_coords = torch.from_numpy(train_coords.astype(np.float32)).to(device)
 
     train_values = torch.from_numpy(train_values.astype(np.float32)).to(device)
@@ -246,6 +292,7 @@ def train_single_INR(volume_path, output_path, config, device):
 
     val_values = torch.from_numpy(val_values.astype(np.float32)).to(device)
 
+    # Initialize the WIRE-based coordinate network.
     model = INR(
         in_size=3,
         out_size=2,
@@ -263,7 +310,7 @@ def train_single_INR(volume_path, output_path, config, device):
 
     loss_fn = (
         torch.nn.L1Loss()
-    )  # better HFEN score than MSE but maybe slightly lower PSNR
+    )  # L1 loss provides a better HFEN score than MSE in this setup.
 
     n = train_coords.shape[0]
     model.train()
@@ -273,6 +320,7 @@ def train_single_INR(volume_path, output_path, config, device):
     counter = 0
     for epoch in pbar:
 
+        # Sample a random batch of observed voxels for each optimization step.
         idx = torch.randint(0, n, (config["batch_size"],))
         coords_batch = train_coords[idx]
         values_batch = train_values[idx]
@@ -297,6 +345,7 @@ def train_single_INR(volume_path, output_path, config, device):
             scheduler.step()
         if epoch % 1000 == 0:
 
+            # Evaluate the current INR on the fixed missing validation slices.
             model.eval()
 
             with torch.no_grad():
@@ -329,6 +378,7 @@ def train_single_INR(volume_path, output_path, config, device):
                 f"PSNR={val_psnr.item():.2f} dB"
             )
 
+            # Save the checkpoint whenever validation loss reaches a new minimum.
             if val_loss.item() < best_val:
 
                 best_val = val_loss.item()
@@ -360,6 +410,7 @@ def train_single_INR(volume_path, output_path, config, device):
 
 
 def main():
+    """Load the selected volumes and train one INR per volume."""
 
     args = parse_args()
     config = {
@@ -389,14 +440,14 @@ def main():
         volume_path = data_dir / filename
 
         output_path = output_dir / f"{filename.replace('.h5','.pth')}"
-        # create lock path to see if it is currently proccesed
+        # Create a lock file so concurrent processes do not train the same volume.
         lock_path = output_path.with_suffix(".lock")
 
         if output_path.exists():
             print(f"Skipping {filename} (already finished)")
             continue
 
-        # try to create a lock
+        # Acquire an exclusive lock before starting training for this volume.
         try:
             fd = os.open(lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
             os.close(fd)
@@ -414,4 +465,5 @@ def main():
 if __name__ == "__main__":
     main()
 
+# Run with:
 # CUDA_VISIBLE_DEVICES=0 python train_INR.py

@@ -1,3 +1,30 @@
+"""
+Diffusion Reconstruction Evaluation singel patch
+------------------------------------
+Runs a trained diffusion model repaint) on a selected 3D H&E patch and evaluates the
+reconstruction against the corresponding ground-truth patch using PSNR, SSIM,
+and HFEN.
+
+Input:
+    - Trained diffusion model checkpoint.
+    - Sparse H&E HDF5 volume.
+    - Corresponding full ground-truth H&E HDF5 volume.
+    - JSON file containing patch coordinates and sizes.
+
+Output:
+    - Reconstructed patch.
+    - Printed PSNR, SSIM, and HFEN values for H, E, and mean H&E channels.
+
+Usage:
+    python inference_repaint_calculate_patch.py
+
+    Optional arguments:
+        --model_path <PATH_TO_MODEL_CHECKPOINT>
+        --volume <PATH_TO_SPARSE_VOLUME>
+        --coords_path <PATH_TO_PATCH_METADATA>
+        --index <PATCH_INDEX>
+"""
+
 import argparse
 import json
 import re
@@ -11,9 +38,13 @@ from scipy.ndimage import gaussian_laplace
 from skimage.metrics import structural_similarity as ssim
 from tqdm import tqdm
 
-from src.gaussian_diffusion_repaint import (GaussianDiffusion, LossType,
-                                            ModelMeanType, ModelVarType,
-                                            get_named_beta_schedule)
+from src.gaussian_diffusion_repaint import (
+    GaussianDiffusion,
+    LossType,
+    ModelMeanType,
+    ModelVarType,
+    get_named_beta_schedule,
+)
 from src.model_repaint import Diff
 
 # =========================================================
@@ -22,7 +53,7 @@ from src.model_repaint import Diff
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
 model_config = {
-    "channels": "HE",  # IMPORTANT: now supports H, E, HE
+    "channels": "HE",  # Supports H, E, and HE channels.
     "image_size": 128,
     "model_channels": 32,
     "num_res_blocks": 2,
@@ -35,6 +66,8 @@ model_config = {
 
 
 class Config(dict):
+    """Dictionary-based configuration object with attribute-style access."""
+
     def __getattr__(self, key):
         try:
             value = self[key]
@@ -81,7 +114,24 @@ conf = Config(
 # =========================================================
 # CALCULATE MASK
 # =========================================================
+
+
 def create_mask(z_start, depth, height, width, channels, stride=5):
+    """
+    Create a mask indicating the known z-slices in a sparse volume.
+
+    Args:
+        z_start: Global z-coordinate of the patch start.
+        depth: Number of z-slices in the patch.
+        height: Height of the patch.
+        width: Width of the patch.
+        channels: Number of image channels.
+        stride: Sampling interval between known z-slices.
+
+    Returns:
+        Float32 mask with shape (channels, depth, height, width), where known
+        slices contain ones and missing slices contain zeros.
+    """
     mask = np.zeros((channels, depth, height, width), dtype=np.float32)
     for local_z in range(depth):
         global_z = z_start + local_z
@@ -93,10 +143,24 @@ def create_mask(z_start, depth, height, width, channels, stride=5):
 # =========================================================
 # LOAD PATCH
 # =========================================================
+
+
 def load_patch(f, z, y, x, dz, dy, dx, channels):
     """
-    Loads a 3D patch from H5 file.
-    Supports H, E, HE channels.
+    Load a 3D patch from an HDF5 file.
+
+    Args:
+        f: Open HDF5 file handle containing H and E datasets.
+        z: Starting z-coordinate of the patch.
+        y: Starting y-coordinate of the patch.
+        x: Starting x-coordinate of the patch.
+        dz: Patch depth along the z-axis.
+        dy: Patch height along the y-axis.
+        dx: Patch width along the x-axis.
+        channels: Channel selection, either H, E, or HE.
+
+    Returns:
+        H, E, or stacked H&E patch as a float32 NumPy array.
     """
     if channels == "H":
         return f["H"][z : z + dz, y : y + dy, x : x + dx].astype(np.float32)
@@ -111,23 +175,35 @@ def load_patch(f, z, y, x, dz, dy, dx, channels):
 # =========================================================
 # MODEL INFERENCE
 # =========================================================
+
+
 def run_model(model, diffusion, patch_tensor, mask_tensor):
     """
-    Runs inference for a single patch.
+    Run diffusion inference for a single 3D patch.
+
+    Args:
+        model: Trained diffusion model.
+        diffusion: Configured Gaussian diffusion process.
+        patch_tensor: Input patch tensor normalized to [-1, 1].
+        mask_tensor: Mask identifying the known input voxels.
+
+    Returns:
+        Reconstructed patch as a NumPy array with values clipped to [0, 1].
     """
     result = diffusion.p_sample_loop(
         model,
         shape=patch_tensor.shape,
         model_kwargs={"gt": patch_tensor, "gt_keep_mask": mask_tensor},
         device=device,
-        progress=True,  # <--- Hierdurch bleibt die Progressbar für die Diffusions-Schritte erhalten
+        progress=True,  # Keep the progress bar for the diffusion steps.
         return_all=False,
         conf=conf,
     )
 
     pred = result.detach().cpu().numpy()
-    pred = pred[0]  # removes batch dim
-    # [-1,1] -> [0,1]
+    pred = pred[0]  # Remove batch dimension.
+
+    # Convert the model output from [-1, 1] back to the normalized [0, 1] range.
     pred = (pred + 1.0) / 2.0
     pred = np.clip(pred, 0, 1)
 
@@ -137,7 +213,10 @@ def run_model(model, diffusion, patch_tensor, mask_tensor):
 # =========================================================
 # METRICS
 # =========================================================
+
+
 def psnr(gt, pred, max_val=None):
+    """Calculate the peak signal-to-noise ratio between ground truth and prediction."""
     mse = np.mean((gt - pred) ** 2)
     if max_val is None:
         max_val = gt.max()
@@ -145,6 +224,16 @@ def psnr(gt, pred, max_val=None):
 
 
 def ssim_3d(gt, pred):
+    """
+    Calculate the mean slice-wise structural similarity over the z-axis.
+
+    Args:
+        gt: Ground-truth volume with shape (Z, Y, X).
+        pred: Predicted volume with the same shape as the ground truth.
+
+    Returns:
+        Mean SSIM across all z-slices.
+    """
     scores = []
     for z in range(gt.shape[0]):
         gt_z = gt[z]
@@ -154,6 +243,17 @@ def ssim_3d(gt, pred):
 
 
 def hfen_3d(gt, pred, sigma=1.0):
+    """
+    Calculate the high-frequency error norm using a Laplacian-of-Gaussian filter.
+
+    Args:
+        gt: Ground-truth volume with shape (Z, Y, X).
+        pred: Predicted volume with the same shape as the ground truth.
+        sigma: Standard deviation of the Gaussian kernel.
+
+    Returns:
+        HFEN value measuring the difference between high-frequency structures.
+    """
     gt_log = gaussian_laplace(gt, sigma=sigma)
     pr_log = gaussian_laplace(pred, sigma=sigma)
     return np.linalg.norm(gt_log - pr_log) / (np.linalg.norm(gt_log) + 1e-8)
@@ -162,7 +262,11 @@ def hfen_3d(gt, pred, sigma=1.0):
 # =========================================================
 # MAIN
 # =========================================================
+
+
 def main():
+    """Load a selected patch, run diffusion reconstruction, and calculate metrics."""
+
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "--model_path",
@@ -204,6 +308,7 @@ def main():
     with open(args.coords_path, "r") as f:
         meta = json.load(f)
 
+    # Select patch metadata belonging to the current volume.
     meta = [m for m in meta if m["volume_id"] == volume_id]
 
     if len(meta) == 0:
@@ -280,14 +385,15 @@ def main():
     print(f"\nReconstructing patch...")
 
     patch_tensor = torch.from_numpy(sparse_patch).unsqueeze(0).to(device)
-    # [0,1] -> [-1,1]
+
+    # Convert the normalized input from [0, 1] to the model range [-1, 1].
     patch_tensor = patch_tensor * 2.0 - 1.0
 
     C, D, H, W = sparse_patch.shape
     mask = create_mask(z_start=z, depth=D, height=H, width=W, channels=C, stride=5)
     mask_tensor = torch.from_numpy(mask).unsqueeze(0).to(device)
 
-    # Die p_sample_loop Methode innerhalb von run_model wird die Progressbar rendern
+    # Run diffusion reconstruction while displaying the sampling progress.
     pred_patch = run_model(model, diffusion, patch_tensor, mask_tensor)
 
     # =====================================================
@@ -296,6 +402,17 @@ def main():
     print("\n===== METRICS =====")
 
     def eval_all(name, pred, gt):
+        """
+        Calculate and print evaluation metrics for a reconstructed patch.
+
+        Args:
+            name: Name of the reconstruction being evaluated.
+            pred: Predicted patch.
+            gt: Ground-truth patch.
+
+        Returns:
+            None. Metrics are printed to the console.
+        """
         print(f"\n{name}")
 
         if model_config["channels"] == "HE":

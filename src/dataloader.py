@@ -1,3 +1,39 @@
+"""
+Patch sampling and data loading utilities for DenseNet and diffusion training for biopsy data.
+
+Main stages:
+1. Sample patches hierarchically across main volumes and subvolumes.
+2. Load HDF5 patches for the selected training mode and channel configuration.
+3. Optionally provide global volumes and normalized spatial coordinates.
+4. Create reproducible validation subsets.
+5. Build training and validation DataLoaders.
+
+Input:
+    HDF5 full, interpolated, and optional global volumes, together with
+    JSON patch-coordinate metadata.
+
+Output:
+    PyTorch datasets, samplers, and DataLoaders for training and validation.
+
+Usage:
+    from <SCRIPT_NAME> import load_and_process_data
+
+    train_loader, val_loader, train_dataset, val_dataset = \
+        load_and_process_data(
+            data_root=<DATA_ROOT>,
+            batch_size=<BATCH_SIZE>,
+            mode=<MODE>,
+            channels=<CHANNELS>,
+        )
+
+    Supported modes:
+        dense
+        dense_global
+        diffusion
+        dense_cord
+        dense_global_cord
+"""
+
 import json
 import os
 import random
@@ -14,6 +50,8 @@ from torch.utils.data import DataLoader, Dataset, Sampler
 # TRAINING SAMPLING LOGIC
 # =========================================================
 class IndependentHierarchicalSampler(Sampler):
+    """Sample patches by randomly selecting main volumes, subvolumes, and patches."""
+
     def __init__(self, dataset, total_samples, start_step=0):
         self.dataset = dataset
         self.total_samples = total_samples
@@ -21,36 +59,37 @@ class IndependentHierarchicalSampler(Sampler):
         self.start_step = start_step
 
     def __iter__(self):
+        """Yield patch indices until the requested number of samples is reached."""
         yielded_count = 0
         skipped = 0
         main_vols = self.main_volumes.copy()
 
-        # start again if trough all main volumes loop
+        # Restart the volume traversal after all main volumes have been visited.
         while yielded_count < self.total_samples:
 
-            # radnom main volume order
+            # Randomize the order of main volumes for each traversal.
             random.shuffle(main_vols)
 
-            # go trough mixed main voluems
+            # Traverse the main volumes in the randomized order.
             for mv in main_vols:
 
-                # safety if max step is reached
+                # Stop once the requested number of samples has been yielded.
                 if yielded_count >= self.total_samples:
                     return
 
-                # random subvolume
+                # Randomly select a subvolume belonging to the current main volume.
                 sub_dict = self.dataset.main_to_sub[mv]
                 subvol = random.choice(list(sub_dict.keys()))
 
-                # random patch
+                # Randomly select a patch from the selected subvolume.
                 idx = random.choice(sub_dict[subvol])
 
-                # skip if training from checkpoint
+                # Skip samples corresponding to already completed training steps.
                 if skipped < self.start_step:
                     skipped += 1
                     continue
 
-                # wait until loader needs next patch
+                # Yield the patch index when requested by the DataLoader.
                 yield idx
 
                 yielded_count += 1
@@ -64,14 +103,23 @@ class IndependentHierarchicalSampler(Sampler):
 # =========================================================
 class PatchDataset(Dataset):
     """
-    H5 patch dataset with multiple modes:
+    HDF5 patch dataset supporting DenseNet and diffusion training modes.
 
-    MODE = "dense"
-        input  = interpolated patch
-        target = full patch
+    Supported modes:
+        dense:
+            Interpolated input and full target patch.
 
-    MODE = "diffusion"
-        input  = sparse patch
+        dense_global:
+            Interpolated input, full target, and global volume.
+
+        diffusion:
+            Full patch rescaled to the [-1, 1] range.
+
+        dense_cord:
+            Interpolated input, full target, and normalized coordinates.
+
+        dense_global_cord:
+            Interpolated input, full target, global volume, and coordinates.
     """
 
     def __init__(
@@ -92,11 +140,11 @@ class PatchDataset(Dataset):
         self.interp_dir = interp_dir
 
         self.mode = mode
-        # fixed validation subset
+        # Store the requested fixed validation subset size.
         self.val_subset_size = val_subset_size
 
         self.global_dir = global_dir
-        # catch volume size
+        # Load full volume shapes when spatial coordinates are required.
         if self.mode in ["dense_cord", "dense_global_cord"]:
 
             self.volume_shapes = {}
@@ -113,6 +161,8 @@ class PatchDataset(Dataset):
 
                         self.volume_shapes[vol_id] = f["H"].shape
 
+        # Select a fixed validation subset or build the hierarchical
+        # main-volume-to-subvolume-to-patch index used for training.
         if val_subset_size is not None:
             rng = random.Random(42)
             self.val_indices = rng.sample(self.meta, val_subset_size)
@@ -133,10 +183,12 @@ class PatchDataset(Dataset):
 
     # -----------------------------------------------------
     def __len__(self):
+        """Return the number of metadata entries in the dataset."""
         return len(self.meta)
 
     # -----------------------------------------------------
     def _load_h5_patch(self, path, z, y, x, dz, dy, dx):
+        """Load a spatial patch from the requested HDF5 volume."""
         with h5py.File(path, "r", swmr=True, libver="latest") as f:
             # -----------------------------------------
             # CHANNEL HANDLING
@@ -159,7 +211,9 @@ class PatchDataset(Dataset):
 
     # -----------------------------------------------------
     def __getitem__(self, idx):
+        """Load and prepare one training or validation sample."""
 
+        # Use the fixed subset for validation and the full metadata otherwise.
         if self.val_indices is not None:
             item = self.val_indices[idx]
         else:
@@ -175,13 +229,14 @@ class PatchDataset(Dataset):
         # INPUT SELECTION
         # =================================================
         if self.mode == "dense":
+            # Load the interpolated input and corresponding full-resolution target.
             input_path = os.path.join(
                 self.interp_dir, f"{vol_id}_sparse5_interpolated.h5"
             )
             inp = self._load_h5_patch(input_path, z, y, x, dz, dy, dx)
 
             gt = self._load_h5_patch(full_path, z, y, x, dz, dy, dx)
-            # CONVERT TO TENSOR
+            # Convert the selected channels to PyTorch tensors.
             if self.channels == "HE":
                 inp = torch.from_numpy(inp.astype(np.float32))
                 gt = torch.from_numpy(gt.astype(np.float32))
@@ -190,6 +245,7 @@ class PatchDataset(Dataset):
                 gt = torch.from_numpy(gt.astype(np.float32)).unsqueeze(0)
             return inp, gt
         elif self.mode == "dense_global":
+            # Load the interpolated local input and full-resolution target.
             input_path = os.path.join(
                 self.interp_dir, f"{vol_id}_sparse5_interpolated.h5"
             )
@@ -221,7 +277,7 @@ class PatchDataset(Dataset):
 
                     gVol = np.stack([h, e, confidence], axis=0)
                 # print("gVol load:", time.time() - t0)
-            # CONVERT TO TENSOR
+            # Convert the local and global arrays to PyTorch tensors.
             if self.channels == "HE":
                 inp = torch.from_numpy(inp.astype(np.float32))
                 gt = torch.from_numpy(gt.astype(np.float32))
@@ -232,24 +288,26 @@ class PatchDataset(Dataset):
                 gVol = torch.from_numpy(gVol.astype(np.float32))
             return inp, gt, gVol
         elif self.mode == "diffusion":
+            # Load the full patch used as the diffusion input.
             inp = self._load_h5_patch(full_path, z, y, x, dz, dy, dx)
             inp = inp.astype(np.float32)
-            # RESCALE TO [-1,1]
+            # Rescale normalized image intensities from [0, 1] to [-1, 1].
             inp = inp * 2.0 - 1.0
-            # CONVERT TO TENSOR
+            # Convert the selected channels to PyTorch tensors.
             if self.channels == "HE":
                 inp = torch.from_numpy(inp.astype(np.float32))
             else:
                 inp = torch.from_numpy(inp.astype(np.float32)).unsqueeze(0)
             return inp
         elif self.mode == "dense_cord":
+            # Load the interpolated input and full-resolution target.
             input_path = os.path.join(
                 self.interp_dir, f"{vol_id}_sparse5_interpolated.h5"
             )
             inp = self._load_h5_patch(input_path, z, y, x, dz, dy, dx)
 
             gt = self._load_h5_patch(full_path, z, y, x, dz, dy, dx)
-            # NORMALIZED COORDINATES
+            # Generate normalized voxel coordinates for the current patch.
 
             Z, Y, X = self.volume_shapes[vol_id]
 
@@ -266,7 +324,7 @@ class PatchDataset(Dataset):
             zz, yy, xx = torch.meshgrid(z_coord, y_coord, x_coord, indexing="ij")
 
             coord = torch.stack([zz, yy, xx], dim=0)
-            # CONVERT TO TENSOR
+            # Convert the image data and coordinates to model input tensors.
             if self.channels == "HE":
                 inp = torch.from_numpy(inp.astype(np.float32))
                 inp = torch.cat([inp, coord], dim=0)
@@ -277,6 +335,7 @@ class PatchDataset(Dataset):
                 gt = torch.from_numpy(gt.astype(np.float32)).unsqueeze(0)
             return inp, gt
         elif self.mode == "dense_global_cord":
+            # Load the interpolated input and full-resolution target.
             input_path = os.path.join(
                 self.interp_dir, f"{vol_id}_sparse5_interpolated.h5"
             )
@@ -308,8 +367,7 @@ class PatchDataset(Dataset):
 
                     gVol = np.stack([h, e, confidence], axis=0)
                 # print("gVol load:", time.time() - t0)
-            # NORMALIZED COORDINATES
-
+            # Generate normalized voxel coordinates for the current patch.
             Z, Y, X = self.volume_shapes[vol_id]
 
             z0, y0, x0 = item["start_coord"]
@@ -325,7 +383,7 @@ class PatchDataset(Dataset):
             zz, yy, xx = torch.meshgrid(z_coord, y_coord, x_coord, indexing="ij")
 
             coord = torch.stack([zz, yy, xx], dim=0)
-            # CONVERT TO TENSOR
+            # Convert image data, coordinates, and global data to tensors.
             if self.channels == "HE":
                 inp = torch.from_numpy(inp.astype(np.float32))
                 inp = torch.cat([inp, coord], dim=0)
@@ -355,7 +413,21 @@ def load_and_process_data(
     resume_step=0,
 ):
     """
-    Returns train/val dataloaders.
+    Create training and validation DataLoaders with their datasets.
+
+    Args:
+        data_root: Root directory containing train and validation data.
+        batch_size: Number of samples per DataLoader batch.
+        num_workers: Number of worker processes used for data loading.
+        prefetch_factor: Number of batches prefetched by each worker.
+        mode: Training mode controlling the returned sample contents.
+        channels: H&E channel configuration.
+        total_training_steps: Number of training steps represented by the sampler.
+        resume_step: Number of already processed samples to skip when resuming.
+
+    Returns:
+        Training DataLoader, validation DataLoader, training dataset,
+        and validation dataset.
     """
     train_full = os.path.join(data_root, "train/full")
     train_interp = os.path.join(data_root, "train/interpolated")
@@ -364,6 +436,7 @@ def load_and_process_data(
     else:
         train_global = None
 
+    # Select the patch metadata file for the requested training mode.
     if mode in ["dense", "dense_cord"]:
         train_meta_path = os.path.join(
             data_root, "train", "patch_coordinates_train_128.json"
@@ -389,6 +462,7 @@ def load_and_process_data(
     else:
         val_global = None
 
+    # Select the corresponding validation patch metadata file.
     if mode in ["dense", "dense_cord"]:
         val_meta_path = os.path.join(data_root, "val", "patch_coordinates_val_128.json")
     elif mode in ["dense_global", "dense_global_cord"]:
@@ -399,6 +473,8 @@ def load_and_process_data(
         raise ValueError(f"Unknown mode: {mode}")
     with open(val_meta_path, "r") as f:
         val_meta = json.load(f)
+
+    # Initialize training and fixed-subset validation datasets.
     train_dataset = PatchDataset(
         meta=train_meta,
         full_dir=train_full,
@@ -424,6 +500,7 @@ def load_and_process_data(
     print(f"[INFO] Val patches:   {len(val_dataset)}")
     total_samples = total_training_steps * batch_size
 
+    # Sample training patches while accounting for resumed training steps.
     train_sampler = IndependentHierarchicalSampler(
         dataset=train_dataset, total_samples=total_samples, start_step=resume_step
     )
@@ -438,6 +515,7 @@ def load_and_process_data(
         drop_last=True,
     )
 
+    # Validation uses the fixed subset without random sampling.
     val_loader = DataLoader(
         val_dataset,
         batch_size=batch_size,
