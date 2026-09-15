@@ -69,7 +69,7 @@ config = {
     "save_dir": "./densenet_with_global_cord_exps_new",
     "learning_rate": 2e-4,
     "accum_steps": 2,
-    "channels": "HE",  # "H" or "HE"; specifies the LSFM image channels.
+    "channels": "HE",  # "H" or "E" or "HE"; specifies the LSFM image channels.
     "n_heads": 4,
     "max_steps": 300000,  # Maximum microsteps; optimizer updates occur every accum_steps.
     "val_interval": 500,  # Validation frequency in global steps.
@@ -82,7 +82,6 @@ config = {
 # ============================================================
 # DISTRIBUTED TRAINING
 # ============================================================
-
 
 def setup_ddp():
     """Initialize the distributed training environment and random seeds."""
@@ -108,7 +107,6 @@ def cleanup_ddp():
 # ============================================================
 # EARLY STOPPING
 # ============================================================
-
 
 class EarlyStopping:
     """Track validation loss and signal training termination after stagnation."""
@@ -138,7 +136,6 @@ class EarlyStopping:
 # ============================================================
 # TRAINING
 # ============================================================
-
 
 def train():
 
@@ -221,9 +218,7 @@ def train():
     global_step = 0  # Steps with optimizer and scheduler updates.
     step = 0  # Microsteps used for gradient accumulation.
     last_val_step = -1  # Prevent duplicate validation at the same global step.
-    last_check_step = (
-        -1
-    )  # Prevent duplicate checkpoint creation at the same global step.
+    last_check_step = -1  # Prevent duplicate checkpoint creation at the same global step.
     running_loss = 0.0
     accum_steps = config["accum_steps"]
 
