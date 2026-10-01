@@ -1,14 +1,71 @@
 #!/usr/bin/env python3
-#!/usr/bin/env python3
 """
-Downsample sparse 3D H&E volumes and generate confidence maps.
+Downsample Sparse 3D H&E Volumes and Generate Confidence Maps
+---------------------------------------------------------------
 
 The script processes H and E channels from HDF5 volumes using sparse
 Z-axis sampling and masked 3D average pooling. It processes the train,
 validation, and test splits in parallel and stores the downsampled H,
 E, and confidence datasets in compressed HDF5 files.
-"""
 
+Main processing stages:
+1. Parse the input, output, multiprocessing, and sparse-sampling settings.
+2. Discover HDF5 volumes in the train, validation, and test splits.
+3. Create a sparse Z-axis sampling mask for each volume.
+4. Apply masked 3D average pooling to the H and E channels.
+5. Calculate a confidence map from the sparse sampling mask.
+6. Save the downsampled H, E, and confidence datasets as HDF5 files.
+7. Process volumes in parallel using multiple worker processes.
+8. Skip volumes for which an output file already exists.
+9. Report the number of successfully processed and failed volumes.
+
+Input:
+    A directory containing the following dataset structure:
+
+        <data_folder>/
+            train/
+                full/
+                    *.h5
+            val/
+                full/
+                    *.h5
+            test/
+                full/
+                    *.h5
+
+    Each HDF5 input file must contain:
+        - H: Hematoxylin channel
+        - E: Eosin channel
+
+Output:
+    A directory containing the following structure:
+
+        <output>/
+            train/
+                downsampled/
+                    *_downsampled.h5
+            val/
+                downsampled/
+                    *_downsampled.h5
+            test/
+                downsampled/
+                    *_downsampled.h5
+
+    Each output HDF5 file contains:
+        - H: Downsampled Hematoxylin channel
+        - E: Downsampled Eosin channel
+        - confidence: Confidence map representing the fraction of valid
+          voxels contributing to each pooled output voxel.
+
+Usage:
+    python downsample.py --data_folder <PATH_TO_DATA>
+
+    Optional arguments:
+        --output <PATH_TO_OUTPUT>
+        --nproc <NUMBER_OF_WORKERS>
+        --step <Z_SAMPLING_STEP>
+
+"""
 import argparse
 import os
 from functools import partial

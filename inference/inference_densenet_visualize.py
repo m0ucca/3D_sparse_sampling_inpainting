@@ -149,7 +149,7 @@ def main():
 
     parser.add_argument(
         "--model_path_local",
-        default="/home/rishabh/Desktop/3D_sparse_sampling_inpainting/densenet_exps_new/best_model.pth",
+        default="/home/rishabh/Desktop/3D_sparse_sampling_inpainting/densenet_val_500_exps_new/best_model.pth",
     )
     parser.add_argument(
         "--model_path_global",

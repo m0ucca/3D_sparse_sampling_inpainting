@@ -29,7 +29,7 @@ Output:
     limits used for normalization.
 
 Usage:
-    python normalization.py --data_folder <PATH_TO_DATA> --nproc <NUMBER_OF_PROCESSES>
+    python normalize_mousebrain.py --data_folder <PATH_TO_DATA> --nproc <NUMBER_OF_PROCESSES>
 """
 
 import argparse

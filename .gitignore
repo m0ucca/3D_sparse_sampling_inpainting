@@ -14,6 +14,7 @@ densenet_cord_exps_new/
 densenet_with_global_cord_exps_new/
 densenet_mousebrain_exps_new/
 densenet_with_global_mousebrain_exps_new/
+densenet_with_global_anti_degradation/
 INR_models/
 
 # Large data / model files
@@ -25,6 +26,7 @@ INR_models/
 *.pth
 *.ckpt
 *.onnx
+*.tif
 
 # Temporary files
 .~lock.*

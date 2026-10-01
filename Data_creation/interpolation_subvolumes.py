@@ -22,6 +22,13 @@ Output:
     HDF5 files containing:
         - H: Interpolated Hematoxylin channel
         - E: Interpolated Eosin channel
+
+Usage:
+    python interpolation_subvolumes.py --data_folder <PATH_TO_DATA>
+
+    Optional arguments:
+        --output <PATH_TO_OUTPUT>
+        --nproc <NUMBER_OF_PROCESSES>
 """
 
 import argparse

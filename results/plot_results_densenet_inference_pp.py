@@ -18,14 +18,14 @@ Output:
 Usage:
     python plot_results_densenet_inference_pp.py
 """
-
+import json
 from pathlib import Path
 
 import matplotlib.pyplot as plt
+import numpy as np
 import pandas as pd
 from matplotlib.patches import Patch
 from matplotlib.ticker import FormatStrFormatter
-
 # ==========================================================
 # LOAD DATA
 # ==========================================================
@@ -218,4 +218,745 @@ plt.savefig(
     image_dir / f"boxplots_overlap_{overlap}_presentation.pdf",
 )
 
-plt.show()
+
+
+# =========================================================
+# Ablation
+# =========================================================
+
+overlap = 10
+
+df_local_cord = pd.read_parquet(
+    f"results_model_local_with_cord_overlap_{overlap}.parquet"
+)
+
+df_global_cord = pd.read_parquet(
+    f"results_model_global_with_cord_overlap_{overlap}.parquet"
+)
+
+df_local = pd.read_parquet(f"results_model_local_val_500_overlap_{overlap}.parquet")
+
+df_global = pd.read_parquet(f"results_model_global_overlap_{overlap}.parquet")
+
+metric_list = [
+    "psnr_h",
+    "psnr_e",
+    "psnr_mean",
+    "ssim_h",
+    "ssim_e",
+    "ssim_mean",
+    "hfen_h",
+    "hfen_e",
+    "hfen_mean",
+]
+
+
+# =========================================================
+# OUTPUT DIRECTORIES
+# =========================================================
+
+image_dir = Path("/home/rishabh/Desktop/3D_sparse_sampling_inpainting/images")
+image_dir.mkdir(exist_ok=True)
+
+results_dir = Path("/home/rishabh/Desktop/3D_sparse_sampling_inpainting/results")
+results_dir.mkdir(exist_ok=True)
+
+
+
+# =========================================================
+# METHODS
+# =========================================================
+
+methods = {
+    "DenseUNet": df_local,
+    "DenseUNet with Coordinates": df_local_cord,
+    "DenseUNet+Global": df_global,
+    "DenseUNet+Global with Coordinates": df_global_cord,
+}
+
+colors = [
+    (0.631, 0.772, 0.902),  # Local
+    (0.400, 0.600, 0.800),  # Local with Coordinates
+    (0.129, 0.317, 0.556),  # Global
+    (0.300, 0.400, 0.600),  # Global with Coordinates
+]
+
+
+legend_handles = [
+    Patch(facecolor=colors[i], edgecolor="black", label=name)
+    for i, name in enumerate(methods.keys())
+]
+
+# Reorder legend entries for Matplotlib column filling.
+legend_handles = [
+    legend_handles[0],  # DenseUNet
+    legend_handles[2],  # Global without Coordinates
+    legend_handles[1],  # DenseUNet with Coordinates
+    legend_handles[3],  # Global with Coordinates
+]
+
+
+# =========================================================
+# METRIC CONFIGURATION
+# =========================================================
+
+metrics = [
+    ["psnr_h", "psnr_e", "psnr_mean"],
+    ["ssim_h", "ssim_e", "ssim_mean"],
+    ["hfen_h", "hfen_e", "hfen_mean"],
+]
+
+row_titles = [
+    r"3D PSNR (dB) $\uparrow$",
+    r"3D SSIM (A.U.) $\uparrow$",
+    r"3D HFEN (A.U.) $\downarrow$",
+]
+
+col_titles = [r"H", r"E", r"Mean"]
+
+
+# =========================================================
+# FIGURE
+# =========================================================
+
+fig, axes = plt.subplots(1, 3, figsize=(9.30, 4.57), constrained_layout=False)
+fig, axes = plt.subplots(1, 3, figsize=(9.30, 4.57))
+
+plt.subplots_adjust(
+    left=0.057,
+    right=1,
+    bottom=0.18,
+    top=1,
+    wspace=0.36,
+    hspace=0.5
+)
+
+# ==========================================================
+# Automatic y-limits per metric row
+# ==========================================================
+
+row_limits = []
+
+for metric_row in metrics:
+
+    values = []
+
+    for metric in metric_row:
+
+        for name, df in methods.items():
+
+            values.extend(df[metric].dropna())
+
+    ymin = min(values)
+    ymax = max(values)
+
+    # Add 5% padding to the metric range.
+    margin = 0.05 * (ymax - ymin)
+
+    row_limits.append((ymin - margin, ymax + margin))
+
+
+# =========================================================
+# CREATE SUBPLOTS
+# =========================================================
+
+for i in range(3):
+
+    ax = axes[i]
+
+    data = []
+
+    for metric_name in metrics[i]:
+
+        for name, df in methods.items():
+
+            data.append(df[metric_name])
+
+    # Alternate the background between H, E, and Mean groups.
+    n_methods = len(methods)
+    n_boxes = 3 * n_methods
+
+    ax.axvspan(0.5, n_methods + 0.5, color="#F5F5F5", zorder=0)
+    ax.axvspan(n_methods + 0.5, 2 * n_methods + 0.5, color="white", zorder=0)
+    ax.axvspan(2 * n_methods + 0.5, 3 * n_methods + 0.5, color="#F5F5F5", zorder=0)
+
+    ax.set_axisbelow(True)
+
+    positions = range(1, n_boxes + 1)
+
+    # Create boxplots for all methods and metric groups.
+    bp = ax.boxplot(
+        data,
+        positions=positions,
+        patch_artist=True,
+        widths=0.6,
+        showfliers=True,
+        medianprops=dict(color="black", linewidth=1.4),
+        whiskerprops=dict(linewidth=1.0),
+        capprops=dict(linewidth=1.0),
+        boxprops=dict(linewidth=1.0),
+        flierprops=dict(
+            marker="+",
+            markersize=3,
+            markerfacecolor="black",
+            markeredgecolor="black",
+            alpha=0.3,
+        ),
+    )
+
+    # Color boxes according to the corresponding model variant.
+    for k, patch in enumerate(bp["boxes"]):
+
+        method_idx = k % n_methods
+        patch.set_facecolor(colors[method_idx])
+
+    ax.grid(axis="y", linestyle=":", linewidth=0.5, alpha=0.4)
+
+    ax.spines["top"].set_visible(False)
+    ax.spines["right"].set_visible(False)
+
+    ax.set_xticks(
+        [
+            (n_methods + 1) / 2,
+            n_methods + (n_methods + 1) / 2,
+            2 * n_methods + (n_methods + 1) / 2,
+        ]
+    )
+
+    ax.set_xticklabels(["H", "E", "Mean"])
+    ax.set_ylim(row_limits[i])
+
+    if "SSIM" in row_titles[i]:
+
+        ax.yaxis.set_major_formatter(FormatStrFormatter("%.2f"))
+
+    ax.set_ylabel(row_titles[i], labelpad=2)
+
+
+# =========================================================
+# LEGEND
+# =========================================================
+
+fig.legend(
+    handles=legend_handles,
+    loc="upper center",
+    ncol=2,
+    frameon=False,
+    bbox_to_anchor=(0.5, 0.14),
+)
+
+fig.align_ylabels()
+
+
+# =========================================================
+# SAVE
+# =========================================================
+
+plt.savefig(
+    image_dir / f"boxplots_overlap_{overlap}_ablation_presentation.pdf",
+)
+
+
+
+# =========================================================
+# PATCH OVERLAP
+# =========================================================
+
+df_global_0 = pd.read_parquet("results_model_global_overlap_0.parquet")
+df_global_10 = pd.read_parquet("results_model_global_overlap_10.parquet")
+df_global_25 = pd.read_parquet("results_model_global_overlap_25.parquet")
+
+# Interpolation results (identical for all overlaps)
+df_interp = pd.read_parquet("results_interpolation_overlap_10.parquet")
+
+
+# =========================================================
+# OUTPUT DIRECTORY
+# =========================================================
+
+image_dir = Path("/home/rishabh/Desktop/3D_sparse_sampling_inpainting/images")
+image_dir.mkdir(exist_ok=True)
+
+
+
+# =========================================================
+# COLORS
+# =========================================================
+
+colors = [
+    (0.600, 0.600, 0.600),  # Interpolation
+    (0.631, 0.772, 0.902),  # DenseUNet
+    (0.129, 0.317, 0.556),  # DenseUNet+Global
+]  # 0  # 10  # 15
+labels = ["0%", "10%", "25%"]
+
+
+# =========================================================
+# METRIC CONFIGURATION
+# =========================================================
+
+metrics = {
+    r"3D PSNR (dB) $\uparrow$": ["psnr_h", "psnr_e", "psnr_mean"],
+    r"3D SSIM (A.U.) $\uparrow$": ["ssim_h", "ssim_e", "ssim_mean"],
+    r"3D HFEN (A.U.)$\downarrow$": ["hfen_h", "hfen_e", "hfen_mean"],
+}
+
+group_labels = ["H", "E", "Mean"]
+
+
+# =========================================================
+# HELPER FUNCTION
+# =========================================================
+
+
+def get_means(metric):
+    """Calculate the mean metric value for each overlap setting."""
+    return [
+        df_global_0[metric].mean(),
+        df_global_10[metric].mean(),
+        df_global_25[metric].mean(),
+    ]
+
+
+# =========================================================
+# CREATE FIGURE
+# =========================================================
+
+cm = 1 / 2.54
+fig = plt.figure(figsize=(9.30, 4.57), constrained_layout=False)
+plt.subplots_adjust(
+    left=0.065, right=1, top=0.935, bottom=0.12, wspace=0.3, hspace=0.35
+)
+
+gs = fig.add_gridspec(2, 3, height_ratios=[1.0, 0.28], hspace=0.5)
+
+
+# =========================================================
+# HORIZONTAL BAR CHARTS
+# =========================================================
+
+for col, (title, metric_names) in enumerate(metrics.items()):
+
+    ax = fig.add_subplot(gs[0, col])
+
+    y = np.arange(len(group_labels)) * 1
+    height = 0.225
+    values = np.array([get_means(metric) for metric in metric_names])
+
+    xmin = values.min()
+    xmax = values.max()
+    margin = 0.12 * (xmax - xmin)
+
+    if "PSNR" in title:
+        offset = 0.23
+    elif "SSIM" in title:
+        offset = 0.0065
+    elif "HFEN" in title:
+        offset = 0.024
+
+    ax.set_xlim(xmin - margin, xmax + offset)
+
+    for i in range(3):
+
+        bars = ax.barh(
+            y + (i - 1) * height,
+            values[:, i],
+            height=height,
+            color=colors[i],
+            label=labels[i],
+        )
+
+        for g, bar in enumerate(bars):
+
+            value = values[g, i]
+
+            if "HFEN" in title:
+                best = np.argmin(values[g])
+            else:
+                best = np.argmax(values[g])
+
+            offset = 0.01 * (xmax - xmin)
+            is_best = i == best
+
+            text = f"{value:.3f}"
+
+            ax.text(
+                value + offset,
+                bar.get_y() + bar.get_height() / 2 + 0.025,
+                text,
+                va="center",
+                ha="left",
+                fontsize=8,
+                fontweight="bold" if is_best else "normal",
+            )
+
+    ax.set_title(title)
+    ax.set_yticks(y)
+    ax.set_yticklabels(group_labels)
+    ax.tick_params(axis="y", pad=1)
+    ax.invert_yaxis()
+    ax.grid(axis="x", linestyle=":", linewidth=0.5, alpha=0.4)
+    ax.spines["top"].set_visible(False)
+    ax.spines["right"].set_visible(False)
+
+
+fig.legend(
+    labels, loc="lower center", ncol=3, frameon=False, bbox_to_anchor=(0.5, -0.045)
+)
+
+
+# =========================================================
+# HORIZONTAL INFERENCE TIME
+# =========================================================
+
+ax = fig.add_subplot(gs[1, :])
+
+times = [148, 193, 332]
+overlaps = ["0%", "10%", "25%"]
+y = np.arange(len(overlaps))
+
+bars = ax.barh(y, times, height=0.9, color=[colors[0], colors[1], colors[2]])
+
+best = np.argmin(times)
+xmin = min(times)
+xmax = max(times)
+offset = 9.7
+margin = 0.12 * (xmax - xmin)
+
+ax.set_xlim(xmin - margin, xmax + offset)
+
+for i, bar in enumerate(bars):
+
+    left = ax.get_xlim()[0]
+    offset = 0.01 * (xmax - xmin) - 1.25
+    is_best = i == best
+
+    text = f"{times[i]} s"
+
+
+    ax.text(
+        times[i] + offset,
+        bar.get_y() + bar.get_height() / 2 + 0.1,
+        text,
+        va="center",
+        ha="left",
+        fontsize=8,
+        fontweight="bold" if is_best else "normal",
+    )
+
+ax.set_title(r"Inference Time (s) $\downarrow$")
+ax.set_yticks(y)
+ax.set_yticklabels(overlaps)
+ax.tick_params(axis="y", pad=5)
+ax.invert_yaxis()
+ax.grid(axis="x", linestyle=":", linewidth=0.5, alpha=0.4)
+ax.spines["top"].set_visible(False)
+ax.spines["right"].set_visible(False)
+
+
+# =========================================================
+# SAVE
+# =========================================================
+
+plt.savefig(
+    image_dir / "overlap_summary_presentation.pdf",
+    dpi=300,
+)
+
+
+
+
+df_interp_linear = pd.read_parquet(f"results_interpolation_overlap_{overlap}.parquet")
+
+df_interp_bspline_3d = pd.read_parquet(f"results_bspline_3d.parquet")
+
+df_interp_shapebased = pd.read_parquet(f"results_ShapeInterpolation.parquet")
+
+df_local = pd.read_parquet(f"results_model_local_val_500_overlap_{overlap}.parquet")
+
+df_global = pd.read_parquet(f"results_model_global_overlap_{overlap}.parquet")
+
+df_INR = pd.read_parquet(f"results_INR.parquet")
+
+df_interpolai= pd.read_parquet(f"results_interpolAI.parquet")
+
+with open(
+    "/home/rishabh/Desktop/3D_sparse_sampling_inpainting/Data_creation/INR_selected_volumes.json"
+) as f:
+
+    selection_data = json.load(f)
+
+selected_volumes = {
+    item["selected_file"].replace(".h5", "") for item in selection_data["selection"]
+}
+
+print("Selected subvolumes:")
+print(selected_volumes)
+
+print("Number of selected subvolumes:", len(selected_volumes))
+
+
+# =========================================================
+# FILTER SELECTED VOLUMES
+# =========================================================
+
+
+def filter_selected(df, name):
+    """Filter a result table to the selected volume identifiers."""
+    df = df.copy()
+
+    if "volume_id" not in df.columns:
+
+        raise ValueError(
+            f"{name}: Missing volume_id column!\n"
+            f"Available columns: {df.columns.tolist()}"
+        )
+
+    before = len(df)
+
+    df = df[df["volume_id"].isin(selected_volumes)]
+
+    after = len(df)
+
+    print(f"{name}: {before} -> {after} samples after filtering")
+
+    return df
+
+
+df_interp_linear = filter_selected(df_interp_linear, "Linear")
+df_interp_bspline_3d = filter_selected(df_interp_bspline_3d, "B-Spline")
+df_interp_shapebased = filter_selected(df_interp_shapebased, "Shape")
+df_local = filter_selected(df_local, "Local")
+df_global = filter_selected(df_global, "Global")
+df_INR = filter_selected(df_INR, "INR")
+df_interpolai= filter_selected(df_interpolai, "InterpolAI")
+
+
+print("Selected volumes:")
+print("Linear:", len(df_interp_linear))
+print("B-spline:", len(df_interp_bspline_3d))
+print("Shape:", len(df_interp_shapebased))
+print("Local:", len(df_local))
+print("Global:", len(df_global))
+print("INR:", len(df_INR))
+print("InterpolAI:", len(df_interpolai))
+
+
+metric_list = [
+    "psnr_h",
+    "psnr_e",
+    "psnr_mean",
+    "ssim_h",
+    "ssim_e",
+    "ssim_mean",
+    "hfen_h",
+    "hfen_e",
+    "hfen_mean",
+]
+
+
+# =========================================================
+# OUTPUT DIRECTORIES
+# =========================================================
+
+image_dir = Path("/home/rishabh/Desktop/3D_sparse_sampling_inpainting/images")
+image_dir.mkdir(exist_ok=True)
+
+results_dir = Path("/home/rishabh/Desktop/3D_sparse_sampling_inpainting/results")
+results_dir.mkdir(exist_ok=True)
+
+
+
+# =========================================================
+# METHODS
+# =========================================================
+
+methods = {
+    "Linear Interpolation": df_interp_linear,
+    "B-Spline Interpolation": df_interp_bspline_3d,
+    "Shape Based Interpolation": df_interp_shapebased,
+    "InterpolAI": df_interpolai,
+    "INR": df_INR,
+    "DenseUNet": df_local,
+    "DenseUNet+Global": df_global,
+}
+
+colors = [
+    "#76B7B2",              # Linear
+    (0.600, 0.600, 0.600),  # B-Spline
+    "#C49A6C",              # Shape Based
+    "#E69F00",              # InterpolAI
+    "#B07AA1",              # INR
+    (0.631, 0.772, 0.902),  # DenseUNet / Local
+    (0.129, 0.317, 0.556),  # DenseUNet+Global
+]
+
+legend_handles = [
+    Patch(facecolor=colors[i], edgecolor="black", label=name)
+    for i, name in enumerate(methods.keys())
+]
+
+# Reorder legend entries for Matplotlib column filling.
+legend_handles = [
+    legend_handles[0],  # Linear 
+    legend_handles[3],  #InterpolAI
+    legend_handles[6],  # DenseUNet+Global
+    legend_handles[1],  # B-Spline
+    legend_handles[4],  #INR
+    legend_handles[2],  # Shape
+    legend_handles[5],  # DenseUNet
+]
+
+
+# =========================================================
+# METRIC CONFIGURATION
+# =========================================================
+
+metrics = [
+    ["psnr_h", "psnr_e", "psnr_mean"],
+    ["ssim_h", "ssim_e", "ssim_mean"],
+    ["hfen_h", "hfen_e", "hfen_mean"],
+]
+
+row_titles = [
+    r"3D PSNR (dB) $\uparrow$",
+    r"3D SSIM (A.U.) $\uparrow$",
+    r"3D HFEN (A.U.) $\downarrow$",
+]
+
+col_titles = [r"H", r"E", r"Mean"]
+
+
+# =========================================================
+# FIGURE
+# =========================================================
+
+fig, axes = plt.subplots(1, 3, figsize=(9.30, 4.57), constrained_layout=False)
+
+plt.subplots_adjust(left=0.055, right=1, bottom=0.225, top=0.98, wspace=0.36, hspace=0.5)
+
+
+# =========================================================
+# AUTOMATIC Y-LIMITS PER METRIC ROW
+# =========================================================
+
+row_limits = []
+
+for metric_row in metrics:
+
+    values = []
+
+    for metric in metric_row:
+
+        for name, df in methods.items():
+
+            values.extend(df[metric].dropna())
+
+    ymin = min(values)
+    ymax = max(values)
+
+    # Add 5% padding to the metric range.
+    margin = 0.05 * (ymax - ymin)
+
+    row_limits.append((ymin - margin, ymax + margin))
+
+
+# =========================================================
+# CREATE SUBPLOTS
+# =========================================================
+
+for i in range(3):
+
+    ax = axes[i]
+
+    data = []
+
+    for metric_name in metrics[i]:
+
+        for name, df in methods.items():
+
+            data.append(df[metric_name])
+
+    # Alternate the background between H, E, and Mean groups.
+    n_methods = len(methods)
+    n_boxes = 3 * n_methods
+
+    ax.axvspan(0.5, n_methods + 0.5, color="#F5F5F5", zorder=0)
+    ax.axvspan(n_methods + 0.5, 2 * n_methods + 0.5, color="white", zorder=0)
+    ax.axvspan(2 * n_methods + 0.5, 3 * n_methods + 0.5, color="#F5F5F5", zorder=0)
+
+    ax.set_axisbelow(True)
+
+    positions = range(1, n_boxes + 1)
+
+    # Create boxplots for all methods and metric groups.
+    bp = ax.boxplot(
+        data,
+        positions=positions,
+        patch_artist=True,
+        widths=0.6,
+        showfliers=True,
+        medianprops=dict(color="black", linewidth=1.4),
+        whiskerprops=dict(linewidth=1.0),
+        capprops=dict(linewidth=1.0),
+        boxprops=dict(linewidth=1.0),
+        flierprops=dict(
+            marker="+",
+            markersize=3,
+            markerfacecolor="black",
+            markeredgecolor="black",
+            alpha=0.3,
+        ),
+    )
+
+    # Color boxes according to the corresponding reconstruction method.
+    for k, patch in enumerate(bp["boxes"]):
+
+        method_idx = k % n_methods
+        patch.set_facecolor(colors[method_idx])
+
+    ax.grid(axis="y", linestyle=":", linewidth=0.5, alpha=0.4)
+
+    ax.spines["top"].set_visible(False)
+    ax.spines["right"].set_visible(False)
+
+    ax.set_xticks(
+        [
+            (n_methods + 1) / 2,
+            n_methods + (n_methods + 1) / 2,
+            2 * n_methods + (n_methods + 1) / 2,
+        ]
+    )
+
+    ax.set_xticklabels(["H", "E", "Mean"])
+    ax.set_ylim(row_limits[i])
+
+    if "SSIM" in row_titles[i]:
+
+        ax.yaxis.set_major_formatter(FormatStrFormatter("%.2f"))
+
+    ax.set_ylabel(row_titles[i], labelpad=2)
+
+
+# =========================================================
+# LEGEND
+# =========================================================
+
+fig.legend(
+    handles=legend_handles,
+    loc="upper center",
+    ncol=3,
+    frameon=False,
+    bbox_to_anchor=(0.5, 0.195),
+)
+
+fig.align_ylabels()
+
+
+# =========================================================
+# SAVE
+# =========================================================
+
+plt.savefig(
+    image_dir / f"boxplots_overlap_{overlap}_all_baselines_presentation.pdf",
+)

@@ -32,7 +32,7 @@ from matplotlib.ticker import FormatStrFormatter
 # LOAD DATA
 # ==========================================================
 
-overlap = 0
+overlap = 10
 df_interp_linear = pd.read_parquet(f"results_interpolation_overlap_{overlap}.parquet")
 df_interp = pd.read_parquet(f"results_bspline_3d.parquet")
 

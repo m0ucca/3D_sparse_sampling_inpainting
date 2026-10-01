@@ -49,6 +49,8 @@ df_global = pd.read_parquet(f"results_model_global_overlap_{overlap}.parquet")
 
 df_INR = pd.read_parquet(f"results_INR.parquet")
 
+df_interpolai= pd.read_parquet(f"results_interpolAI.parquet")
+
 with open(
     "/home/rishabh/Desktop/3D_sparse_sampling_inpainting/Data_creation/INR_selected_volumes.json"
 ) as f:
@@ -98,6 +100,7 @@ df_interp_shapebased = filter_selected(df_interp_shapebased, "Shape")
 df_local = filter_selected(df_local, "Local")
 df_global = filter_selected(df_global, "Global")
 df_INR = filter_selected(df_INR, "INR")
+df_interpolai= filter_selected(df_interpolai, "InterpolAI")
 
 
 print("Selected volumes:")
@@ -107,6 +110,7 @@ print("Shape:", len(df_interp_shapebased))
 print("Local:", len(df_local))
 print("Global:", len(df_global))
 print("INR:", len(df_INR))
+print("InterpolAI:", len(df_interpolai))
 
 
 metric_list = [
@@ -163,6 +167,7 @@ methods = {
     "Linear Interpolation": df_interp_linear,
     "B-Spline Interpolation": df_interp_bspline_3d,
     "Shape Based Interpolation": df_interp_shapebased,
+    "InterpolAI": df_interpolai,
     "INR": df_INR,
     "DenseUNet": df_local,
     "DenseUNet+Global": df_global,
@@ -172,6 +177,7 @@ colors = [
     "#76B7B2",
     "#D3D3D3",  # Baseline
     "#A6CEE3",
+    "#E69F00", #InterpolAI
     "#B07AA1",
     "#4E79A7",  # Local
     "#2E8B57",  # Global
@@ -184,14 +190,14 @@ legend_handles = [
 
 # Reorder legend entries for Matplotlib column filling.
 legend_handles = [
-    legend_handles[0],
-    legend_handles[3],
-    legend_handles[1],
-    legend_handles[4],
-    legend_handles[2],
-    legend_handles[5],
+    legend_handles[0],  # Linear 
+    legend_handles[3],  #InterpolAI
+    legend_handles[6],  # DenseUNet+Global
+    legend_handles[1],  # B-Spline
+    legend_handles[4],  #INR
+    legend_handles[2],  # Shape
+    legend_handles[5],  # DenseUNet
 ]
-
 
 # =========================================================
 # METRIC CONFIGURATION
@@ -218,7 +224,7 @@ col_titles = [r"H", r"E", r"Mean"]
 
 fig, axes = plt.subplots(1, 3, figsize=(5.75, 3.3), constrained_layout=False)
 
-plt.subplots_adjust(left=0.085, right=1, bottom=0.17, top=1, wspace=0.36, hspace=0.5)
+plt.subplots_adjust(left=0.07, right=1, bottom=0.22, top=0.98, wspace=0.36, hspace=0.5)
 
 
 # =========================================================
@@ -332,7 +338,7 @@ fig.legend(
     loc="upper center",
     ncol=3,
     frameon=False,
-    bbox_to_anchor=(0.5, 0.13),
+    bbox_to_anchor=(0.5, 0.18),
 )
 
 fig.align_ylabels()

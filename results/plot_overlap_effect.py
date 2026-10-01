@@ -117,7 +117,7 @@ def get_means(metric):
 cm = 1 / 2.54
 fig = plt.figure(figsize=(14.6979 * cm, 8.0 * cm), constrained_layout=False)
 plt.subplots_adjust(
-    left=0.065, right=1, top=0.935, bottom=0.12, wspace=0.3, hspace=0.35
+    left=0.065, right=0.99, top=0.935, bottom=0.12, wspace=0.3, hspace=0.35
 )
 
 gs = fig.add_gridspec(2, 3, height_ratios=[1.0, 0.28], hspace=0.5)
@@ -205,7 +205,7 @@ fig.legend(
 
 ax = fig.add_subplot(gs[1, :])
 
-times = [141, 184, 312]
+times = [148, 193, 332]
 overlaps = ["0\\%", "10\\%", "25\\%"]
 y = np.arange(len(overlaps))
 

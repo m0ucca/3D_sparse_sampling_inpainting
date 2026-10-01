@@ -30,9 +30,6 @@ Output:
         - patch size
         - overlap
 
-Author:
-    Luca Frontini
-
 Usage:
     python patch_creation.py --data_folder <PATH_TO_VOLUMES>
 """

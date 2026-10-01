@@ -64,14 +64,13 @@ config = {
     "val_interval": 500,  # Validation frequency in global steps.
     "save_interval": 1000,  # Checkpoint frequency in global steps.
     "num_val_batches": 1000,
-    "alpha": 0.95,  # Weight assigned to the L1 loss.
+    "alpha": 0.95,  # balance between losses
 }
 
 
 # ============================================================
 # DDP SETUP
 # ============================================================
-
 
 def setup_ddp():
     """Initialize the distributed training environment."""
@@ -96,7 +95,6 @@ def cleanup_ddp():
 # ============================================================
 # EARLY STOPPING
 # ============================================================
-
 
 class EarlyStopping:
     """Track validation loss and signal termination after stagnation."""
@@ -125,7 +123,6 @@ class EarlyStopping:
 # ============================================================
 # TRAINING
 # ============================================================
-
 
 def train():
 
@@ -196,7 +193,7 @@ def train():
     global_step = 0  # Steps with optimizer/loss updates.
     step = 0  # Microsteps used for gradient accumulation.
     last_val_step = -1  # Prevent repeated validation at the same step.
-    last_check_step = -1  # Prevent repeated checkpointing at the same step.
+    last_check_step = -1 # Prevent repeated checkpointing at the same step.
     running_loss = 0.0
     accum_steps = config["accum_steps"]
 

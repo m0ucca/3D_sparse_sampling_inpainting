@@ -30,9 +30,6 @@ Input:
 Output:
     Dense and sparse subvolume HDF5 files
 
-Author:
-    Luca Frontini
-
 Usage:
     python subvolume_creation.py --data_folder <PATH_TO_DATA>
 """

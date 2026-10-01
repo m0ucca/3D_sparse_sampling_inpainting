@@ -17,7 +17,18 @@ Output:
 
 Usage:
     python inference_densenet_calculate_all_volumes_future_work.py \
-        --experiment degradation
+        --experiment <degradation|zdown>
+
+    Optional arguments:
+        --model_path_local <PATH_TO_LOCAL_CHECKPOINT>
+        --model_path_global <PATH_TO_GLOBAL_CHECKPOINT>
+        --volume_dir <PATH_TO_INPUT_VOLUMES>
+        --full_dir <PATH_TO_GROUND_TRUTH_VOLUMES>
+        --global_dir <PATH_TO_GLOBAL_VOLUMES>
+        --volume_dir_out <PATH_TO_OUTPUT>
+        --coords_path <PATH_TO_COORDINATES>
+        --with_cord
+        --experiment <degradation|zdown>
 """
 
 import argparse
@@ -40,12 +51,8 @@ from scipy.ndimage import gaussian_laplace
 from skimage.metrics import structural_similarity as ssim
 from tqdm import tqdm
 
-from src.model_densenet import (
-    DenseNet,
-    DenseNet_Cord,
-    DenseNet_with_global,
-    DenseNet_with_global_cord,
-)
+from src.model_densenet import (DenseNet, DenseNet_Cord, DenseNet_with_global,
+                                DenseNet_with_global_cord)
 
 # =========================================================
 # CONFIGURATION
@@ -119,7 +126,7 @@ def add_coordinate_channels(patch, start_coord, volume_shape):
     Returns:
         Patch with three additional normalized coordinate channels.
     """
-    # patch: (C,D,H,W)
+    #patch: (C,D,H,W)
 
     z0, y0, x0 = start_coord
     Z, Y, X = volume_shape

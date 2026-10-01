@@ -93,6 +93,98 @@ from skimage.metrics import structural_similarity as ssim
 from tqdm import tqdm
 
 # ==========================================================
+# CHECK IF VOLUME WAS ALREADY PROCESSED
+# ==========================================================
+
+def is_volume_complete(volume_id, output_root, expected_shape):
+    """
+    Check whether all required output files exist and have valid shapes.
+
+    A volume is considered complete only if the degraded, interpolated,
+    and downsampled HDF5 files exist, contain the required datasets, and
+    have shapes consistent with the expected input volume.
+
+    Args:
+        volume_id: Id of the current volume.
+        output_root: Root directory containing the generated volumes.
+        expected_shape: Expected shape of the input volume (Z, Y, X).
+
+    Returns:
+        True if the volume was completely processed, otherwise False.
+    """
+    output_root = Path(output_root)
+
+    output_degraded = (
+        output_root / "degraded" / f"{volume_id}_degraded.h5"
+    )
+    output_interpolated = (
+        output_root
+        / "degraded_interpolated"
+        / f"{volume_id}_degraded_interpolated.h5"
+    )
+    output_downsampled = (
+        output_root
+        / "downsampled"
+        / f"{volume_id}_degraded_sparse_downsampled.h5"
+    )
+
+    required_files = [
+        output_degraded,
+        output_interpolated,
+        output_downsampled,
+    ]
+
+    if not all(path.exists() for path in required_files):
+        return False
+
+    try:
+        # Check degraded volume.
+        with h5py.File(output_degraded, "r") as f:
+            if "H" not in f or "E" not in f:
+                return False
+
+            if f["H"].shape != expected_shape:
+                return False
+
+            if f["E"].shape != expected_shape:
+                return False
+
+        # Check interpolated volume.
+        with h5py.File(output_interpolated, "r") as f:
+            if "H" not in f or "E" not in f:
+                return False
+
+            if f["H"].shape != expected_shape:
+                return False
+
+            if f["E"].shape != expected_shape:
+                return False
+
+        # Check downsampled volume.
+        with h5py.File(output_downsampled, "r") as f:
+            if "H" not in f or "E" not in f or "confidence" not in f:
+                return False
+
+            expected_downsampled_shape = (
+                expected_shape[0] // 4,
+                expected_shape[1] // 3,
+                expected_shape[2] // 4,
+            )
+
+            if f["H"].shape != expected_downsampled_shape:
+                return False
+
+            if f["E"].shape != expected_downsampled_shape:
+                return False
+
+            if f["confidence"].shape != expected_downsampled_shape:
+                return False
+
+    except OSError:
+        return False
+
+    return True
+# ==========================================================
 # DEPTH-DEPENDENT OPTICAL BLUR
 # ==========================================================
 
@@ -982,7 +1074,28 @@ def main():
     volume_paths = sorted(Path(args.volume_dir).glob("*.h5"))
 
     # Report the number of volumes available for processing.
+    completed_volumes = []
+    remaining_volumes = []
+
+    for volume_path in volume_paths:
+        volume_id = volume_path.stem
+        volume_id = volume_id.replace("_interpolated", "").replace("_full", "")
+
+        with h5py.File(volume_path, "r") as f:
+            expected_shape = f["H"].shape
+
+        if is_volume_complete(
+            volume_id,
+            args.volume_dir_out,
+            expected_shape,
+        ):
+            completed_volumes.append(volume_path)
+        else:
+            remaining_volumes.append(volume_path)
+
     print(f"Found {len(volume_paths)} volumes")
+    print(f"Already complete: {len(completed_volumes)}")
+    print(f"Remaining: {len(remaining_volumes)}")
 
     voxel_xy = 0.896
     voxel_z = 0.896
@@ -996,7 +1109,7 @@ def main():
     # =====================================================
     # SPLIT VOLUMES ACROSS WORKERS
     # =====================================================
-    volume_splits = np.array_split(volume_paths, args.workers)
+    volume_splits = [split.tolist() for split in np.array_split(remaining_volumes, min(args.workers, len(remaining_volumes))) if len(split) > 0]
     results_degraded = []
     results_bspline = []
     with ProcessPoolExecutor(max_workers=args.workers) as executor:

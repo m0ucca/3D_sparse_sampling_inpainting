@@ -180,8 +180,8 @@ class WIRELayer(nn.Module):
         **kwargs,
     ):
         super().__init__()
-        self.omega_0 = wire_omega  # Gabor frequency parameter.
-        self.scale_0 = wire_sigma  # Gabor scale parameter.
+        self.omega_0 = wire_omega  # Frequency of wavelet
+        self.scale_0 = wire_sigma  # Width of wavelet
         self.freqs = nn.Linear(in_size, out_size, bias=True)
         self.scale = nn.Linear(in_size, out_size, bias=True)
 
