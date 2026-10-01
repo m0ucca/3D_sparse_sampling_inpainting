@@ -107,7 +107,7 @@ def main():
 
     parser.add_argument(
         "--gt",
-        default="/media/rishabh/Extreme SSD/XU2024/test/reconstruction",
+        default="/media/rishabh/Extreme SSD/XU2024/test/full/M271_MoE_P620_normalized.h5",
     )
 
     parser.add_argument(
