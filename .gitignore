@@ -31,4 +31,5 @@ INR_models/
 # Temporary files
 .~lock.*
 *.tmp
-*.temp
+*.tempresults/results_nucleus_level.csv
+results/results_nucleus_level.parquet

@@ -321,18 +321,20 @@ def calculate_icc_2_1(
     # It represents the two-way random-effects model with absolute agreement
     # for a single measurement.
     row = icc_table[
-        icc_table["Type"] == "ICC2"
+        icc_table["Type"].astype(str).str.strip() == "ICC(A,1)"
     ]
 
     if len(row) != 1:
         raise RuntimeError(
-            "Could not uniquely identify ICC2 in Pingouin output."
-        )
+            f"Could not uniquely identify ICC(A,1). "
+            f"Available ICC types: "
+            f"{icc_table['Type'].astype(str).tolist()}"
+         f"Available types: {icc_table['Type'].tolist()}"
+            )
 
     row = row.iloc[0]
-
-    ci_lower = float(row["CI95%"][0])
-    ci_upper = float(row["CI95%"][1])
+    ci_lower = float(row["CI95"][0])
+    ci_upper = float(row["CI95"][1])
 
     return (
         float(row["ICC"]),
