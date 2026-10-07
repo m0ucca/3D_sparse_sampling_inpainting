@@ -1,0 +1,41 @@
+\begin{table}[t]
+\centering
+\caption{Structural agreement between reconstructed and ground-truth volumes measured using ICC(2,1). Values are reported as ICC with the corresponding 95\% confidence interval shown below each ICC value.}
+\label{tab:structural_validation_icc}
+\begin{tabular}{lccc}
+\toprule
+ & B-Spline & DenseUNet & DenseUNet+Global \\
+\midrule
+Nucleus count & \begin{tabular}[c]{c}
+0.974 \\
+\scriptsize [0.910, 0.990]
+\end{tabular} & \begin{tabular}[c]{c}
+0.982 \\
+\scriptsize [0.660, 1.000]
+\end{tabular} & \begin{tabular}[c]{c}
+\textbf{0.982} \\
+\scriptsize [0.660, 1.000]
+\end{tabular} \\
+Median nucleus volume & \begin{tabular}[c]{c}
+0.958 \\
+\scriptsize [0.800, 0.990]
+\end{tabular} & \begin{tabular}[c]{c}
+0.993 \\
+\scriptsize [0.980, 1.000]
+\end{tabular} & \begin{tabular}[c]{c}
+\textbf{0.993} \\
+\scriptsize [0.980, 1.000]
+\end{tabular} \\
+Median nucleus surface area & \begin{tabular}[c]{c}
+0.968 \\
+\scriptsize [0.870, 0.990]
+\end{tabular} & \begin{tabular}[c]{c}
+0.992 \\
+\scriptsize [0.980, 1.000]
+\end{tabular} & \begin{tabular}[c]{c}
+\textbf{0.992} \\
+\scriptsize [0.980, 1.000]
+\end{tabular} \\
+\bottomrule
+\end{tabular}
+\end{table}

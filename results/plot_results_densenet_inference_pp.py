@@ -41,8 +41,10 @@ df_global = pd.read_parquet(f"results_model_global_overlap_{overlap}.parquet")
 # ==========================================================
 # OUTPUT DIRECTORY
 # ==========================================================
+results_dir = Path(__file__).resolve().parent
+repo_dir = results_dir.parent
 
-image_dir = Path("/home/rishabh/Desktop/3D_sparse_sampling_inpainting/images")
+image_dir = repo_dir / "images"
 image_dir.mkdir(exist_ok=True)
 
 
@@ -255,10 +257,10 @@ metric_list = [
 # OUTPUT DIRECTORIES
 # =========================================================
 
-image_dir = Path("/home/rishabh/Desktop/3D_sparse_sampling_inpainting/images")
+image_dir = repo_dir / "images"
 image_dir.mkdir(exist_ok=True)
 
-results_dir = Path("/home/rishabh/Desktop/3D_sparse_sampling_inpainting/results")
+results_dir = repo_dir / "results"
 results_dir.mkdir(exist_ok=True)
 
 
@@ -320,7 +322,6 @@ col_titles = [r"H", r"E", r"Mean"]
 # =========================================================
 
 fig, axes = plt.subplots(1, 3, figsize=(9.30, 4.57), constrained_layout=False)
-fig, axes = plt.subplots(1, 3, figsize=(9.30, 4.57))
 
 plt.subplots_adjust(
     left=0.057,
@@ -474,8 +475,9 @@ df_interp = pd.read_parquet("results_interpolation_overlap_10.parquet")
 # OUTPUT DIRECTORY
 # =========================================================
 
-image_dir = Path("/home/rishabh/Desktop/3D_sparse_sampling_inpainting/images")
+image_dir = repo_dir / "images"
 image_dir.mkdir(exist_ok=True)
+
 
 
 
@@ -680,10 +682,9 @@ df_INR = pd.read_parquet(f"results_INR.parquet")
 
 df_interpolai= pd.read_parquet(f"results_interpolAI.parquet")
 
-with open(
-    "/home/rishabh/Desktop/3D_sparse_sampling_inpainting/Data_creation/INR_selected_volumes.json"
-) as f:
+selection_file = repo_dir / "Data_creation" / "INR_selected_volumes.json"
 
+with open(selection_file) as f:
     selection_data = json.load(f)
 
 selected_volumes = {
@@ -759,10 +760,10 @@ metric_list = [
 # OUTPUT DIRECTORIES
 # =========================================================
 
-image_dir = Path("/home/rishabh/Desktop/3D_sparse_sampling_inpainting/images")
+image_dir = repo_dir / "images"
 image_dir.mkdir(exist_ok=True)
 
-results_dir = Path("/home/rishabh/Desktop/3D_sparse_sampling_inpainting/results")
+results_dir = repo_dir / "results"
 results_dir.mkdir(exist_ok=True)
 
 
@@ -960,3 +961,419 @@ fig.align_ylabels()
 plt.savefig(
     image_dir / f"boxplots_overlap_{overlap}_all_baselines_presentation.pdf",
 )
+
+"""
+Structural validation using ICC(2,1) and Bland–Altman analysis.
+
+This script loads the previously computed volume-level structural
+validation results, prints a publication-ready LaTeX table containing
+ICC(2,1) values with 95% confidence intervals, and creates Bland–Altman
+plots for the three primary structural descriptors:
+
+    1. Nucleus count
+    2. Median nucleus volume
+    3. Median nucleus surface area
+
+The Bland–Altman analysis uses the standard absolute formulation:
+
+    x = (reconstruction + ground truth) / 2
+    y = reconstruction - ground truth
+
+Methods:
+    - B-Spline
+    - DenseUNet
+    - DenseUNet+Global
+
+Input:
+    structural_validation_all_volumes.csv
+
+Output:
+    - LaTeX ICC table printed to terminal
+    - Bland–Altman figure saved to results/images/
+"""
+
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+
+
+# =============================================================================
+# Paths
+# =============================================================================
+
+input_file = results_dir / "structural_validation_all_volumes.csv"
+
+
+
+
+# =============================================================================
+# Configuration
+# =============================================================================
+
+# B-Spline intentionally comes first in the table and plots.
+method_order = [
+    "bspline",
+    "local",
+    "global",
+]
+
+method_labels = {
+    "bspline": "Interpolation",
+    "local": "DenseUNet",
+    "global": "DenseUNet+Global",
+}
+
+colors = {
+    "local": (0.631, 0.772, 0.902),
+    "global": (0.129, 0.317, 0.556),
+    "bspline": (0.600, 0.600, 0.600),
+}
+
+
+
+# Only the three primary structural descriptors are used.
+features = [
+    "nucleus_count",
+    "median_nucleus_volume",
+    "median_nucleus_surface_area",
+]
+
+feature_labels = {
+    "nucleus_count": "Nucleus Count",
+    "median_nucleus_volume": "Median Nucleus Volume",
+    "median_nucleus_surface_area": "Median Nucleus Surface Area",
+}
+feature_units = {
+    "nucleus_count": "",
+    "median_nucleus_volume": r" ($\mu\mathrm{m}^3$)",
+    "median_nucleus_surface_area": r" ($\mu\mathrm{m}^2$)",
+}
+
+
+
+# =============================================================================
+# Load data
+# =============================================================================
+
+print("=" * 80)
+print("STRUCTURAL VALIDATION")
+print("=" * 80)
+
+print(f"\nInput:")
+print(input_file)
+
+if not input_file.exists():
+    raise FileNotFoundError(
+        f"Input file not found:\n{input_file}"
+    )
+
+df = pd.read_csv(input_file)
+
+print(f"\nLoaded {len(df)} rows.")
+
+required_columns = [
+    "method",
+    "feature",
+    "volume_id",
+    "BA_mean",
+    "BA_difference",
+    "ICC_2_1",
+    "ICC_2_1_CI95_lower",
+    "ICC_2_1_CI95_upper",
+    "BA_bias",
+    "BA_LOA_lower",
+    "BA_LOA_upper",
+]
+
+missing_columns = [
+    column for column in required_columns
+    if column not in df.columns
+]
+
+if missing_columns:
+    raise ValueError(
+        "Missing required columns:\n"
+        + "\n".join(f"  - {column}" for column in missing_columns)
+    )
+
+
+# =============================================================================
+# Filter to the three primary features
+# =============================================================================
+
+df = df[df["feature"].isin(features)].copy()
+
+unknown_methods = set(df["method"].unique()) - set(method_order)
+
+if unknown_methods:
+    raise ValueError(
+        f"Unexpected methods found in input file: {sorted(unknown_methods)}"
+    )
+
+
+# =============================================================================
+# Validate number of volumes
+# =============================================================================
+
+print("\nRows per method and feature:")
+
+counts = (
+    df.groupby(["method", "feature"])["volume_id"]
+    .nunique()
+    .unstack(fill_value=0)
+)
+
+print(counts)
+
+expected_n_volumes = 18
+
+for method in method_order:
+    for feature in features:
+
+        subset = df[
+            (df["method"] == method)
+            & (df["feature"] == feature)
+        ]
+
+        n_volumes = subset["volume_id"].nunique()
+
+        if n_volumes != expected_n_volumes:
+            raise ValueError(
+                f"{method} / {feature}: expected "
+                f"{expected_n_volumes} volumes, found {n_volumes}."
+            )
+
+
+# =============================================================================
+# Extract summary statistics
+# =============================================================================
+
+summary = {}
+
+for feature in features:
+
+    summary[feature] = {}
+
+    for method in method_order:
+
+        subset = df[
+            (df["feature"] == feature)
+            & (df["method"] == method)
+        ].copy()
+
+        if subset.empty:
+            raise ValueError(
+                f"No data found for method='{method}', "
+                f"feature='{feature}'."
+            )
+
+        # ---------------------------------------------------------------------
+        # Bland–Altman statistics
+        # ---------------------------------------------------------------------
+
+        bias_values = subset["BA_bias"].dropna().unique()
+        loa_lower_values = subset["BA_LOA_lower"].dropna().unique()
+        loa_upper_values = subset["BA_LOA_upper"].dropna().unique()
+
+        if len(bias_values) != 1:
+            raise ValueError(
+                f"Could not uniquely identify BA bias for "
+                f"{method} / {feature}."
+            )
+
+        if len(loa_lower_values) != 1 or len(loa_upper_values) != 1:
+            raise ValueError(
+                f"Could not uniquely identify Bland–Altman LoA for "
+                f"{method} / {feature}."
+            )
+
+        bias = float(bias_values[0])
+        loa_lower = float(loa_lower_values[0])
+        loa_upper = float(loa_upper_values[0])
+
+        summary[feature][method] = {
+            "icc": 0,
+            "ci_lower": 0,
+            "ci_upper": 0,
+            "bias": bias,
+            "loa_lower": loa_lower,
+            "loa_upper": loa_upper,
+        }
+
+# =============================================================================
+# Bland–Altman plots
+# =============================================================================
+
+fig, axes = plt.subplots(1, 3, figsize=(9.30, 4.57), constrained_layout=False)
+
+
+for feature_idx, feature in enumerate(features):
+
+    ax = axes[feature_idx]
+
+    feature_df = df[
+        df["feature"] == feature
+    ].copy()
+
+    # -------------------------------------------------------------------------
+    # Plot each method
+    # -------------------------------------------------------------------------
+
+    for method in method_order:
+
+        method_df = feature_df[
+            feature_df["method"] == method
+        ].copy()
+
+        color = colors[method]
+        label = method_labels[method]
+
+        x = method_df["BA_mean"].to_numpy()
+        y = method_df["BA_difference"].to_numpy()
+
+        stats = summary[feature][method]
+
+        # Scatter points
+        ax.scatter(
+            x,
+            y,
+            s=12,
+            alpha=0.75,
+            color=color,
+            edgecolors="none",
+            label=label,
+            zorder=3,
+        )
+
+        # Bias
+        ax.axhline(
+            stats["bias"],
+            color=color,
+            linewidth=0.9,
+            linestyle="-",
+            zorder=2,
+        )
+
+        # Upper LoA
+        ax.axhline(
+            stats["loa_upper"],
+            color=color,
+            linewidth=0.7,
+            linestyle="--",
+            alpha=0.85,
+            zorder=1,
+        )
+
+        # Lower LoA
+        ax.axhline(
+            stats["loa_lower"],
+            color=color,
+            linewidth=0.7,
+            linestyle="--",
+            alpha=0.85,
+            zorder=1,
+        )
+
+    # -------------------------------------------------------------------------
+    # Zero reference
+    # -------------------------------------------------------------------------
+
+    ax.axhline(
+        0,
+        color="black",
+        linewidth=0.7,
+        linestyle=":",
+        zorder=0,
+    )
+
+    # -------------------------------------------------------------------------
+    # Titles and labels
+    # -------------------------------------------------------------------------
+
+    ax.set_title(
+        feature_labels[feature],
+        pad=5,
+    )
+
+    ax.set_xlabel(
+        f"Mean{feature_units[feature]}",
+        labelpad=0,
+    )
+
+    ax.set_ylabel(
+        f"Difference{feature_units[feature]}",
+        labelpad=0,
+    )
+
+    # -------------------------------------------------------------------------
+    # Grid and spines
+    # -------------------------------------------------------------------------
+
+    ax.grid(
+        True,
+        linestyle=":",
+        linewidth=0.5,
+        alpha=0.5,
+        zorder=0,
+    )
+
+    ax.spines["top"].set_visible(False)
+    ax.spines["right"].set_visible(False)
+
+    ax.tick_params(
+        width=0.8,
+        length=3,
+    )
+
+
+# =============================================================================
+# Shared legend below the complete figure
+# =============================================================================
+
+handles, labels = axes[0].get_legend_handles_labels()
+
+fig.legend(
+    handles,
+    labels,
+    loc="lower center",
+    bbox_to_anchor=(0.5, -0.02),
+    ncol=3,
+    frameon=False,
+    handlelength=1.8,
+    columnspacing=1.2,
+    handletextpad=0.4,
+)
+
+
+# =============================================================================
+# Final layout
+# =============================================================================
+
+fig.subplots_adjust(
+    left=0.095,
+    right=0.96,
+    bottom=0.17,
+    top=0.95,
+    wspace=0.3,
+)
+
+
+# =============================================================================
+# Save
+# =============================================================================
+
+output_file = image_dir / "bland_altman_structural_validation_pp.pdf"
+
+fig.savefig(
+    output_file,
+)
+
+plt.close(fig)
+
+print("\n" + "=" * 80)
+print("PLOT SAVED")
+print("=" * 80)
+
+print(f"\n{output_file}")
