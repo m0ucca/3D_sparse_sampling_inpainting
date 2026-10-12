@@ -44,7 +44,10 @@ df_interp = pd.read_parquet("results_interpolation_overlap_10.parquet")
 # OUTPUT DIRECTORY
 # =========================================================
 
-image_dir = Path("/home/rishabh/Desktop/3D_sparse_sampling_inpainting/images")
+results_dir = Path(__file__).resolve().parent
+repo_dir = results_dir.parent
+
+image_dir = repo_dir / "images"
 image_dir.mkdir(exist_ok=True)
 
 
@@ -205,7 +208,7 @@ fig.legend(
 
 ax = fig.add_subplot(gs[1, :])
 
-times = [148, 193, 332]
+times = [148, 194, 332]
 overlaps = ["0\\%", "10\\%", "25\\%"]
 y = np.arange(len(overlaps))
 
@@ -265,7 +268,10 @@ plt.show()
 # OUTPUT DIRECTORY
 # =========================================================
 
-image_dir = Path("/home/rishabh/Desktop/3D_sparse_sampling_inpainting/images")
+results_dir = Path(__file__).resolve().parent
+repo_dir = results_dir.parent
+
+image_dir = repo_dir / "images"
 image_dir.mkdir(exist_ok=True)
 
 
