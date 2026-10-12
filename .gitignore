@@ -33,3 +33,4 @@ INR_models/
 *.tmp
 *.tempresults/results_nucleus_level.csv
 results/results_nucleus_level.parquet
+results/results_nucleus_level.csv

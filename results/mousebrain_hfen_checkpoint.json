@@ -1,0 +1,28 @@
+{
+    "block_idx": 1536,
+    "y_start": 13312,
+    "x_start": 9216,
+    "tile_counter": 615,
+    "volumes": {
+        "M271_MoE_P620_normalized_sparse5_cubicBspline_interpolated.h5": {
+            "hfen_sum_sq_diff": 7735731553.286396,
+            "hfen_sum_sq_gt": 444389773758.38855
+        },
+        "M271_MoE_P620_reconstruction_global.h5": {
+            "hfen_sum_sq_diff": 4391549536.651632,
+            "hfen_sum_sq_gt": 444389773758.38855
+        },
+        "M271_MoE_P620_reconstruction_global_with_cord.h5": {
+            "hfen_sum_sq_diff": 4556408011.252171,
+            "hfen_sum_sq_gt": 444389773758.38855
+        },
+        "M271_MoE_P620_reconstruction_local.h5": {
+            "hfen_sum_sq_diff": 4380683948.765659,
+            "hfen_sum_sq_gt": 444389773758.38855
+        },
+        "M271_MoE_P620_reconstruction_local_with_cord.h5": {
+            "hfen_sum_sq_diff": 4426630314.555372,
+            "hfen_sum_sq_gt": 444389773758.38855
+        }
+    }
+}

@@ -333,6 +333,7 @@ def calculate_icc_2_1(
             )
 
     row = row.iloc[0]
+    print("Raw ICC CI95:", repr(row["CI95"]))
     ci_lower = float(row["CI95"][0])
     ci_upper = float(row["CI95"][1])
 

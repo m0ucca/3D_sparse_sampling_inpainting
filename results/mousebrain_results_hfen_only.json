@@ -1,0 +1,22 @@
+[
+    {
+        "volume": "M271_MoE_P620_normalized_sparse5_cubicBspline_interpolated",
+        "HFEN": 0.1319371959572585
+    },
+    {
+        "volume": "M271_MoE_P620_reconstruction_global",
+        "HFEN": 0.09940939073963473
+    },
+    {
+        "volume": "M271_MoE_P620_reconstruction_global_with_cord",
+        "HFEN": 0.10125849825523198
+    },
+    {
+        "volume": "M271_MoE_P620_reconstruction_local",
+        "HFEN": 0.09928642474160539
+    },
+    {
+        "volume": "M271_MoE_P620_reconstruction_local_with_cord",
+        "HFEN": 0.09980560544723469
+    }
+]

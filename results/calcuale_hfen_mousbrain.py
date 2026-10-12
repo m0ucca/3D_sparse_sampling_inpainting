@@ -94,7 +94,28 @@ def finalize_metrics(acc):
     )
     return float(final_hfen)
 
+def save_checkpoint(accumulators, checkpoint_file, block_idx, y_start, x_start, tile_counter):
+    checkpoint = {
+        "block_idx": block_idx,
+        "y_start": y_start,
+        "x_start": x_start,
+        "tile_counter": tile_counter,
+        "volumes": {}
+    }
 
+    for volume_path, acc in accumulators.items():
+        checkpoint["volumes"][volume_path.name] = {
+            "hfen_sum_sq_diff": acc["hfen_sum_sq_diff"],
+            "hfen_sum_sq_gt": acc["hfen_sum_sq_gt"],
+        }
+
+    with open(checkpoint_file, "w") as f:
+        json.dump(checkpoint, f, indent=4)
+
+    print(
+        f"\nCheckpoint saved "
+        f"(block={block_idx}, y={y_start}, x={x_start}, tiles={tile_counter})"
+    )
 # =========================================================
 # MAIN
 # =========================================================
@@ -120,11 +141,11 @@ def main():
     )
 
     parser.add_argument(
-        "--tile_y", type=int, default=512, help="Y tile size. Default: 512."
+        "--tile_y", type=int, default=1024, help="Y tile size. Default: 1024."
     )
 
     parser.add_argument(
-        "--tile_x", type=int, default=512, help="X tile size. Default: 512."
+        "--tile_x", type=int, default=1024, help="X tile size. Default: 1024."
     )
 
     args = parser.parse_args()
@@ -193,11 +214,52 @@ def main():
             pred_handles[volume_path] = f_pred
             pred_datasets[volume_path] = f_pred["image"]
             accumulators[volume_path] = initialize_metrics()
+        checkpoint_file = Path("mousebrain_hfen_checkpoint.json")
+
+        # =====================================================
+        # RESUME FROM CHECKPOINT
+        # =====================================================
+
+        resume = False
+        resume_z = None
+        resume_y = None
+        resume_x = None
+        tile_counter = 0
+
+        if checkpoint_file.exists():
+            print(f"\nFound checkpoint: {checkpoint_file}")
+
+            with open(checkpoint_file, "r") as f:
+                checkpoint = json.load(f)
+
+            resume_z = checkpoint["block_idx"]
+            resume_y = checkpoint["y_start"]
+            resume_x = checkpoint["x_start"]
+            tile_counter = checkpoint["tile_counter"]
+
+            # Restore accumulated HFEN values
+            for volume_path in volume_files:
+                volume_name = volume_path.name
+
+                if volume_name in checkpoint["volumes"]:
+                    accumulators[volume_path]["hfen_sum_sq_diff"] = (
+                        checkpoint["volumes"][volume_name]["hfen_sum_sq_diff"]
+                    )
+
+                    accumulators[volume_path]["hfen_sum_sq_gt"] = (
+                        checkpoint["volumes"][volume_name]["hfen_sum_sq_gt"]
+                    )
+
+            resume = True
+
+            print(
+                f"Resuming after tile {tile_counter}: "
+                f"z={resume_z}, y={resume_y}, x={resume_x}"
+            )
 
         print(f"\n===== Evaluating against GT =====")
 
         z_ranges = list(range(0, Z, args.chunk_z))
-
         for z_start in tqdm(z_ranges, desc="Processing Blocks"):
             z_end = min(Z, z_start + args.chunk_z)
 
@@ -220,6 +282,21 @@ def main():
 
                 for x_start in range(0, X, args.tile_x):
                     x_end = min(X, x_start + args.tile_x)
+
+                    # Skip tiles that were already processed
+                    if resume:
+                        if z_start < resume_z:
+                            continue
+
+                        if z_start == resume_z and y_start < resume_y:
+                            continue
+
+                        if (
+                            z_start == resume_z
+                            and y_start == resume_y
+                            and x_start <= resume_x
+                        ):
+                            continue
 
                     # Use X-specific halo
                     x_read_start = max(0, x_start - halo_x)
@@ -284,7 +361,6 @@ def main():
                             sigmas=sigmas,     # <--- Pass the anisotropic sigmas here
                             profile=profile,
                         )
-
                         if profile:
                             t_prediction_end = time.perf_counter()
                             print(f"4. Total prediction: {t_prediction_end - t_prediction:.3f} s")
@@ -294,6 +370,17 @@ def main():
                         print("\n" + "-" * 70)
                         print(f"TOTAL FIRST TILE: {t_total_end - t_total:.3f} s")
                         print("=" * 70)
+                    tile_counter += 1
+
+                    if tile_counter % 5 == 0:
+                        save_checkpoint(
+                            accumulators,
+                            checkpoint_file,
+                            z_start,
+                            y_start,
+                            x_start,
+                            tile_counter,
+                        )
 
         for volume_path in volume_files:
             hfen = finalize_metrics(accumulators[volume_path])
